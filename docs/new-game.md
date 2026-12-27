@@ -91,7 +91,7 @@ For a browser-only guest on another network, use a reachable host, matching DNS 
 
 ## Robio Cloud private preview
 
-The free [Cloud dashboard](https://cloud.robio.io/) is invitation-only. Friends join from a browser without accounts. Local games and LAN invitations work without an account. Run these commands in a trusted project. Check `robio deploy --help` first. Use Robio 0.1.7 or later for the commands below.
+The free [Cloud dashboard](https://cloud.robio.io/) is invitation-only. Friends join from a browser without accounts. Local games and LAN invitations work without an account. Run these commands in a trusted project. Check `robio deploy --help` first. Use Robio 0.1.8 or later for the commands below.
 
 ```sh
 robio deploy --check
@@ -121,6 +121,6 @@ robio deploy . --site https://arena.games.example.com --room https://room.exampl
 
 For your own web host, add `--server-only` and serve just the resulting `external/` directory at the root of your HTTPS site. For a native client, use `robio deploy . --server-only --out ../native-release` without either origin. Keep the entire output directory private except the designated static files.
 
-With the explicit `--out` and origins above, the command runs the packaged game scenario and writes files locally. It does not create a URL, upload, provision or charge. An operator must approve the build, configure the room and deploy the static files. The generated transport uses the selected WSS room. Custom clients must implement that connection themselves. Use a private invitation from the running room to play. Keep the signing key, game worker, invitations and credentials off the web host.
+The portable bundle contains a `hosting.json` manifest with `target` set to `portable`. With the explicit `--out` and origins above, the command runs the packaged game scenario and writes files locally. It does not create a URL, upload, provision or charge. An operator must approve the build, configure the room and deploy the static files. The generated transport uses the selected WSS room. Custom clients must implement that connection themselves. Use a private invitation from the running room to play. Keep the signing key, game worker, invitations and credentials off the web host.
 
-The CLI packages assets and publishes over HTTPS using the operating system’s trusted certificates. Python is required to run the preview game worker. Install esbuild on PATH for automatic script and style minification. Use `--no-optimize` to preserve source assets while still binding the generated client to the room. Declare public resources in `assets` and use plain relative paths like `assets/arena.png`. The hosted route rejects query strings.
+Robio 0.1.8 packages assets and uploads games in Rust. HTTPS uses the operating system’s trusted certificates. If publication fails during certificate verification, check your system clock, trust store and any custom `SSL_CERT_FILE` or `SSL_CERT_DIR` settings. Python is required to run the preview game worker. Install esbuild on PATH for automatic script and style minification. Use `--no-optimize` to preserve source assets while still binding the generated client to the room. Declare public resources in `assets` and use plain relative paths like `assets/arena.png`. The hosted route rejects query strings.
