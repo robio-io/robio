@@ -1,0 +1,478 @@
+{
+  "input": {
+    "fields": [
+      {
+        "name": "buttons",
+        "type": "u8"
+      },
+      {
+        "name": "life",
+        "type": "u16"
+      },
+      {
+        "name": "role",
+        "type": "u8",
+        "max": 2
+      },
+      {
+        "name": "vote",
+        "type": "u8",
+        "max": 2
+      },
+      {
+        "name": "ready",
+        "type": "u8",
+        "max": 1
+      }
+    ]
+  },
+  "view": {
+    "fields": [
+      {
+        "name": "p0X",
+        "type": "u16"
+      },
+      {
+        "name": "p0Y",
+        "type": "u16"
+      },
+      {
+        "name": "p0Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p0Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p0Score",
+        "type": "u16"
+      },
+      {
+        "name": "p0Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p1X",
+        "type": "u16"
+      },
+      {
+        "name": "p1Y",
+        "type": "u16"
+      },
+      {
+        "name": "p1Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p1Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p1Score",
+        "type": "u16"
+      },
+      {
+        "name": "p1Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p2X",
+        "type": "u16"
+      },
+      {
+        "name": "p2Y",
+        "type": "u16"
+      },
+      {
+        "name": "p2Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p2Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p2Score",
+        "type": "u16"
+      },
+      {
+        "name": "p2Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p3X",
+        "type": "u16"
+      },
+      {
+        "name": "p3Y",
+        "type": "u16"
+      },
+      {
+        "name": "p3Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p3Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p3Score",
+        "type": "u16"
+      },
+      {
+        "name": "p3Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p4X",
+        "type": "u16"
+      },
+      {
+        "name": "p4Y",
+        "type": "u16"
+      },
+      {
+        "name": "p4Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p4Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p4Score",
+        "type": "u16"
+      },
+      {
+        "name": "p4Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p5X",
+        "type": "u16"
+      },
+      {
+        "name": "p5Y",
+        "type": "u16"
+      },
+      {
+        "name": "p5Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p5Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p5Score",
+        "type": "u16"
+      },
+      {
+        "name": "p5Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p6X",
+        "type": "u16"
+      },
+      {
+        "name": "p6Y",
+        "type": "u16"
+      },
+      {
+        "name": "p6Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p6Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p6Score",
+        "type": "u16"
+      },
+      {
+        "name": "p6Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p7X",
+        "type": "u16"
+      },
+      {
+        "name": "p7Y",
+        "type": "u16"
+      },
+      {
+        "name": "p7Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p7Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p7Score",
+        "type": "u16"
+      },
+      {
+        "name": "p7Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p8X",
+        "type": "u16"
+      },
+      {
+        "name": "p8Y",
+        "type": "u16"
+      },
+      {
+        "name": "p8Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p8Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p8Score",
+        "type": "u16"
+      },
+      {
+        "name": "p8Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p9X",
+        "type": "u16"
+      },
+      {
+        "name": "p9Y",
+        "type": "u16"
+      },
+      {
+        "name": "p9Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p9Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p9Score",
+        "type": "u16"
+      },
+      {
+        "name": "p9Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p10X",
+        "type": "u16"
+      },
+      {
+        "name": "p10Y",
+        "type": "u16"
+      },
+      {
+        "name": "p10Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p10Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p10Score",
+        "type": "u16"
+      },
+      {
+        "name": "p10Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p11X",
+        "type": "u16"
+      },
+      {
+        "name": "p11Y",
+        "type": "u16"
+      },
+      {
+        "name": "p11Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p11Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p11Score",
+        "type": "u16"
+      },
+      {
+        "name": "p11Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "lives",
+        "type": "u16",
+        "count": 12
+      },
+      {
+        "name": "mode",
+        "type": "u8"
+      },
+      {
+        "name": "result",
+        "type": "u8"
+      },
+      {
+        "name": "remaining",
+        "type": "u16"
+      },
+      {
+        "name": "blueScore",
+        "type": "u16"
+      },
+      {
+        "name": "goldScore",
+        "type": "u16"
+      },
+      {
+        "name": "blueX",
+        "type": "u16"
+      },
+      {
+        "name": "blueY",
+        "type": "u16"
+      },
+      {
+        "name": "blueCarrier",
+        "type": "u8"
+      },
+      {
+        "name": "goldX",
+        "type": "u16"
+      },
+      {
+        "name": "goldY",
+        "type": "u16"
+      },
+      {
+        "name": "goldCarrier",
+        "type": "u8"
+      },
+      {
+        "name": "cart",
+        "type": "u16"
+      },
+      {
+        "name": "cartState",
+        "type": "u8"
+      },
+      {
+        "name": "shots",
+        "type": "u16"
+      },
+      {
+        "name": "hits",
+        "type": "u16"
+      },
+      {
+        "name": "contested",
+        "type": "u16"
+      },
+      {
+        "name": "pickups",
+        "type": "u16"
+      },
+      {
+        "name": "drops",
+        "type": "u16"
+      },
+      {
+        "name": "returns",
+        "type": "u16"
+      },
+      {
+        "name": "phase",
+        "type": "u8"
+      },
+      {
+        "name": "countdown",
+        "type": "u8"
+      },
+      {
+        "name": "round",
+        "type": "u16"
+      },
+      {
+        "name": "readyMask",
+        "type": "u16",
+        "max": 4095
+      },
+      {
+        "name": "roles",
+        "type": "u8",
+        "count": 12,
+        "max": 2
+      },
+      {
+        "name": "cooldowns",
+        "type": "u8",
+        "count": 12,
+        "max": 150
+      },
+      {
+        "name": "effects",
+        "type": "u8",
+        "count": 12,
+        "max": 45
+      },
+      {
+        "name": "votes",
+        "type": "u8",
+        "count": 12,
+        "max": 2
+      },
+      {
+        "name": "onlineMask",
+        "type": "u16",
+        "max": 4095
+      },
+      {
+        "name": "minReady",
+        "type": "u8",
+        "min": 1,
+        "max": 12
+      }
+    ]
+  }
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crossline · Robio</title>
+<style>
+body{margin:2vh auto;padding:0 4%;max-width:960px;background:#10161e;color:#b5c3cd;font:15px system-ui}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font:italic 800 32px system-ui;color:white;letter-spacing:-1px}#status{color:#89efc6}canvas{width:100%;margin:10px 0 14px;background:#1b2633}
+b{color:white}#hud{font:700 18px monospace}
+#lab{margin-top:20px;padding:16px;background:#192330;border:1px solid #314053;border-radius:10px;font:13px/1.6 monospace}
+#lab div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#lab p{margin:6px 0}
+#network{color:#89efc6}
+#shot{color:#ffda97}
+button{background:#263446;color:#edf3f9;border:1px solid #44576d;border-radius:5px;padding:7px 12px;cursor:pointer;font:inherit}
+button[aria-pressed=true]{background:#22463f;border-color:#5aa997;color:#adffde}
+button:hover{border-color:white}
+</style>
+<header><h1>CROSSLINE</h1><span id="status"></span><span id="hud"></span></header>
+<canvas width="960" height="540"></canvas>
+<footer><span><b>W S</b> move　 <b>A D</b> strafe　 <b>← →</b> turn　 <b>Space</b> fire</span> <span>Two hits eliminate · 1.5s respawn</span></footer>
+<section id="lab">
+<div><b>Network</b><span id="network">Waiting for a baseline…</span></div>
+<p id="stats"></p>
+<p id="shot">Fire to compare the rewound and current hit margins.</p>
+<div>
+<button id="predict" aria-pressed="true">Prediction</button>
+<button id="blend" aria-pressed="true">Interpolation</button>
+<button id="error">Inject position error</button>
+<button id="strafe" aria-pressed="false">Auto-strafe</button>
+</div>
+</section>
+<script>
+const canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d")
+const keys = new Set()
+const controls = ["KeyW","KeyS","ArrowLeft","ArrowRight","Space","KeyA","KeyD"]
+onkeydown = e => { if(controls.includes(e.code)){keys.add(e.code);e.preventDefault()} }
+onkeyup = e => keys.delete(e.code)
+onblur = () => keys.clear()
+const protocol = 2
+let local, remote, displayed, tickNow = 0, nextInput = 0, auto = false, lastShot = 0
+const element = id => document.getElementById(id)
+function draw(bytes, tick, ack, first) {
+  const now = performance.now()
+  if (first) {
+    local = new Prediction()
+    remote = new RemoteHistory(settings.hz,settings.buffer)
+    displayed = null
+    nextInput = now
+    lastShot = 0
+    auto = false
+    keys.clear()
+    element("predict").setAttribute("aria-pressed",true)
+    element("blend").setAttribute("aria-pressed",remote.enabled)
+    element("strafe").setAttribute("aria-pressed",false)
+    element("network").textContent = settings.rtt+" ms RTT ±"+settings.jitter+" ms one way · "+
+      settings.loss+"% loss · "+settings.reorder+"% holds · "+settings.buffer+" ms buffer · "+settings.cap+" ms rewind cap"
+  }
+  tickNow = tick
+  local.confirm(decodePlayer(bytes,seat),ack)
+  remote.push(tick,decodePlayer(bytes,1-seat),now)
+  const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+  const shot = view.getUint16(24,true)
+  if (shot !== lastShot) {
+    lastShot = shot
+    const verdict = ["","Miss","Hit","Stale life"][bytes[28]]
+    const age = view.getUint16(26,true)*1000/(256*settings.hz)
+    const margin = i => (view.getInt16(i,true)/100).toFixed(2)
+    element("shot").textContent = verdict+" · "+age.toFixed(1)+" ms rewind"+
+      (bytes[28]===3 ? "" : " · tested margin "+margin(29)+" · current margin "+margin(31)+" units")
+  }
+}
+element("predict").onclick = function(){
+  if (!ready) return
+  local.enabled = !local.enabled
+  local.rebuild()
+  this.setAttribute("aria-pressed",local.enabled)
+}
+element("blend").onclick = function(){
+  if (!ready) return
+  remote.enabled = !remote.enabled
+  if (!remote.delay) remote.delay = 1
+  this.setAttribute("aria-pressed",remote.enabled)
+}
+element("error").onclick = () => {
+  if (ready && local.enabled && local.player.hp) local.player.x += local.player.x > 500 ? -40 : 40
+}
+element("strafe").onclick = function(){
+  auto = !auto
+  this.setAttribute("aria-pressed",auto)
+}
+function frame(now) {
+  requestAnimationFrame(frame)
+  if (!ready || !local) return
+  // A fire command carries the opponent sample from the last frame we drew.
+  if (now >= nextInput) {
+    const step = 1000/settings.hz
+    nextInput = Math.max(nextInput+step,now+step*0.5)
+    let bits = controls.reduce((mask,key,i) => mask | (keys.has(key)<<i),0)
+    if (auto) {
+      const reversed = Math.cos(local.player.heading*Math.PI/180) < 0
+      if (local.player.y >= 580) goingDown = false
+      if (local.player.y <= 420) goingDown = true
+      bits |= goingDown !== reversed ? 64 : 32
+    }
+    if (bits && displayed && local.player.hp && local.pending.length < 128 && tickNow-displayed.left < 256) {
+      const life = local.player.life, other = displayed.pose.life
+      const seq = send([bits,life&255,life>>8,other&255,other>>8],bits&16 ? displayed : null)
+      if (seq !== undefined) local.submit(seq,bits)
+    }
+  }
+  displayed = remote.sample(now)
+  const p = local.player, q = displayed.pose
+  element("stats").textContent = "Tick "+tickNow+" · ACK "+local.ack+" · pending "+local.pending.length+
+    " · replayed "+local.replayed+" · corrections "+local.corrections+" · blends "+remote.blends+" · holds "+remote.holds
+  element("hud").textContent = "HP " + p.hp + "   /   You " + p.score + " – " + q.score
+  render(p,q)
+}
+let goingDown = true
+requestAnimationFrame(frame)
+function render(p,q) {
+  avatar(p,q,arena(p))
+  weapon(p)
+}

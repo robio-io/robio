@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Break the gate</title>
+<h1>Break the gate</h1><p id="status"></p>
+<p>Approach the center, shoot the gate and pass the key to a nearby player.</p>
+<canvas width="480" height="240"></canvas><p id="stats"></p>
+<button>Forward</button> <button>Back</button> <button>Fire</button> <button>Pass key</button>
+<script>
+const protocol=2
+const ctx=document.querySelector("canvas").getContext("2d")
+function draw([revision,x,gate,rival,key,xp]){
+  ctx.fillStyle="#172135"
+  ctx.fillRect(0,0,480,240)
+  ctx.strokeStyle="#8193a8"
+  for(const a of [0,480])for(const b of [0,240]){
+    ctx.beginPath()
+    ctx.moveTo(a,b)
+    ctx.lineTo(240,120)
+    ctx.stroke()
+  }
+  ctx.fillStyle=gate===1?"#da8851":"#497368"
+  ctx.fillRect(160,50,160,140)
+  ctx.fillStyle="white"
+  ctx.textAlign="center"
+  ctx.fillText(["Open","Gate","Out of range"][gate],240,125)
+  ctx.fillText(rival?"Player nearby":"",240,155)
+  document.querySelector("#stats").textContent="Tile "+x+" · XP "+xp+(key?" · Key":"")
+  document.querySelectorAll("button").forEach((b,i)=>b.onclick=()=>send([revision,i+1]))
+}
+</script>
+<script src="/assets/transport.js"></script>

@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sealed auction</title>
+<h1>Sealed auction</h1><p id="status"></p>
+<p>Highest offer wins. Ties go to Player 1. Only the winning price is revealed.</p>
+<p id="result"></p><div id="offers"></div>
+<script>
+const protocol=1
+function draw([coins,offer,winner,price]){
+  document.querySelector("#result").textContent="Balance "+coins+" · "+
+    (winner?"Player "+winner+" won for "+price:offer?"Bid "+offer+" locked":"Choose your bid")
+  const row=document.querySelector("#offers")
+  row.replaceChildren()
+  if(!offer) for(let i=1;i<=coins;i++){
+    const button=document.createElement("button")
+    button.textContent=i
+    button.onclick=()=>send([i])
+    row.append(button)
+  }
+}
+</script>
+<script src="/assets/transport.js"></script>

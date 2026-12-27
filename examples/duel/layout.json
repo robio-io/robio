@@ -1,0 +1,101 @@
+{
+  "input": {
+    "fields": [
+      {
+        "name": "buttons",
+        "type": "u8",
+        "max": 127
+      },
+      {
+        "name": "life",
+        "type": "u16"
+      },
+      {
+        "name": "targetLife",
+        "type": "u16"
+      }
+    ]
+  },
+  "view": {
+    "fields": [
+      {
+        "name": "p0X",
+        "type": "u16"
+      },
+      {
+        "name": "p0Y",
+        "type": "u16"
+      },
+      {
+        "name": "p0Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p0Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p0Score",
+        "type": "u16"
+      },
+      {
+        "name": "p0Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "p1X",
+        "type": "u16"
+      },
+      {
+        "name": "p1Y",
+        "type": "u16"
+      },
+      {
+        "name": "p1Heading",
+        "type": "u16",
+        "max": 359
+      },
+      {
+        "name": "p1Hp",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "p1Score",
+        "type": "u16"
+      },
+      {
+        "name": "p1Cooldown",
+        "type": "u8"
+      },
+      {
+        "name": "lives",
+        "type": "u16",
+        "count": 2
+      },
+      {
+        "name": "shot",
+        "type": "u16"
+      },
+      {
+        "name": "age256",
+        "type": "u16"
+      },
+      {
+        "name": "decision",
+        "type": "u8",
+        "max": 3
+      },
+      {
+        "name": "rewindMargin",
+        "type": "i16"
+      },
+      {
+        "name": "currentMargin",
+        "type": "i16"
+      }
+    ]
+  }
+}

@@ -1,0 +1,94 @@
+name: Local multiplayer
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  duel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: cargo fetch --locked
+      - run: cargo fmt --check
+      - name: Check Linux worker launcher and private socket
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap
+          # Ubuntu 24.04 requires an application profile for Bubblewrap to
+          # configure loopback inside the worker's separate network namespace.
+          # Scope this to the distro launcher on this disposable runner.
+          if [[ $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]]; then
+            sudo apparmor_parser -a <<'PROFILE'
+          abi <abi/4.0>,
+          profile robio-ci-bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          cargo test --offline --locked --bin robio linux_isolated_python -- --ignored --nocapture
+      - run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - run: cargo test --offline --locked
+      - name: Exercise offline recovery
+        run: |
+          node tests/playback.mjs
+          python3 -B tests/world.py
+      - run: python3 tests/lab_stress.py --checkpoints
+      - run: cargo build --offline --locked --release
+      - name: Test restricted Python and Rust game processes
+        run: python3 -B tests/isolation.py
+      - name: Check integration fixtures and private room health
+        run: |
+          python3 -B tests/integration.py
+          python3 -B tests/room_health.py
+          CHROME=google-chrome node tests/group_browser.mjs --integration corridor
+          CHROME=google-chrome node tests/group_browser.mjs --integration auction
+      - run: python3 tests/release_matrix.py
+      - run: python3 tests/preflight.py
+      - run: node --experimental-websocket tests/lab_play.mjs --rematch
+      - run: node --experimental-websocket tests/silent_route.mjs --fps
+      - run: python3 tests/asset_limits.py
+      - run: python3 tests/hosting_assets.py
+      - run: python3 tests/seat_codes.py --full-room
+      - run: python3 -B tests/drop_in.py
+      - name: Recover local tabs in a single browser profile
+        run: |
+          CHROME=google-chrome node tests/group_browser.mjs --new-game
+          CHROME=google-chrome node tests/group_browser.mjs --dev
+          CHROME=google-chrome node tests/group_browser.mjs --dev --fps
+          CHROME=google-chrome node tests/group_browser.mjs --catalog
+      - name: Verify idle Battle Royale players and rematch
+        run: CHROME=google-chrome node tests/group_browser.mjs --royale
+      - name: Verify browser group admission and recovery
+        run: CHROME=google-chrome node tests/group_browser.mjs --cards
+      - run: ROBIO_RELAY_PLAYERS=8 ROBIO_DROP_IN=1 ROBIO_RELAY_FORWARD=1 node --experimental-websocket tests/relay_stress.mjs --rematch
+      - run: ROBIO_RELAY_PLAYERS=4 ROBIO_RELAY_FORWARD=1 node --experimental-websocket tests/relay_stress.mjs
+      - run: ROBIO=target/release/robio node --experimental-websocket --test tests/browser.mjs
+      - name: Verify offline project and replay workflows
+        run: |
+          target/release/robio simulate --example duel --seed 42 --loss-pct 5 --reorder-pct 30 --disconnect-tick 48 --record target/ci.trace --json
+          target/release/robio replay target/ci.trace --json
+          target/release/robio init target/arena --json
+          target/release/robio test target/arena --json
+          python3 scripts/package.py
+          cp target/*.tar.gz.sha256 target/expected.sha256
+          python3 scripts/package.py
+          python3 tests/archive.py
+          cd target
+          sha256sum -c expected.sha256
+      - name: Repeat the duel with only loopback networking
+        run: |
+          docker run --rm --network none --read-only --user 65534:65534 \
+            --mount type=bind,src="$PWD/target/release/robio",dst=/robio,readonly \
+            ubuntu:24.04 sh -ec '
+              a=$(/robio simulate --example duel --seed 42 --json)
+              b=$(/robio simulate --example duel --seed 42 --json)
+              test "$a" = "$b"
+              echo "$a"
+              /robio simulate --example duel --seed 42 --rtt-ms 100 --jitter-ms 20 --wall-error-mm 100 --json
+            '

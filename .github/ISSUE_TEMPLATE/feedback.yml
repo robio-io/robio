@@ -1,0 +1,22 @@
+name: Share beta feedback
+description: Tell us how your first game or integration went.
+title: "[Beta] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is public. Omit private source, player information, logs, prompts and invitation links.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What did you try?
+      description: Which game type, engine or AI tool did you use? What worked?
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: What would you improve?
+      description: Where did you hesitate, need help or stop? How long did it take to play?
+    validations:
+      required: true

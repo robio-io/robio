@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: MIT-0 */
+* {box-sizing:border-box}
+body {background:#101923;color:#e2f1f3;font:17px system-ui;margin:0;padding:9vh 6vw}
+main {max-width:440px;margin:auto}
+p {color:#a9bccc;line-height:1.6}
+#status {font:600 14px monospace;color:#81e8cb}
+section {padding:18px;margin-bottom:10px;border:1px solid #314154;border-radius:10px;background:#182635}
+span {float:right;color:#abc1d4}
+[data-ready=true] {color:#81e8cb}
+button {width:100%;border:0;border-radius:10px;background:#81e8cb;color:#0d2827;font:700 17px system-ui;padding:16px;cursor:pointer}
+button:disabled {opacity:.5}

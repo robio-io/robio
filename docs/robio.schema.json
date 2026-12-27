@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Robio local project",
+  "type": "object",
+  "required": [
+    "protocol",
+    "seats",
+    "tickHz",
+    "command"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {"required": ["layout"], "properties": {"layout": {"required": ["finishWhen"]}}},
+      "then": {"properties": {"protocol": {"const": 2}}}
+    },
+    {
+      "if": {"required": ["layout"], "properties": {"layout": {"required": ["idleSnapshots"]}}},
+      "then": {"properties": {"protocol": {"const": 2}, "tickHz": {"minimum": 2}}}
+    },
+    {
+      "if": {"required": ["requireContract"], "properties": {"requireContract": {"const": true}}},
+      "then": {"required": ["ruleset"], "properties": {"ruleset": {"minLength": 1}}}
+    }
+  ],
+  "if": {
+    "properties": {
+      "protocol": {
+        "const": 2
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "tickHz": {
+        "minimum": 1
+      }
+    }
+  },
+  "properties": {
+    "protocol": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "seats": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 128
+    },
+    "tickHz": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 128
+    },
+    "command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\u0000]*$"
+      },
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^(?!.*\\u0000).*\\S"
+        }
+      ]
+    },
+    "isolate": {
+      "type": "boolean",
+      "default": false,
+      "description": "Require OS isolation on every launch of the game worker."
+    },
+    "workerFiles": {
+      "type": "array", "maxItems": 128, "uniqueItems": true,
+      "items": {"type": "string", "maxLength": 240, "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,11}$"},
+      "description": "Additional project files to expose to an isolated worker. Include in checkpoint.files when using checkpoints."
+    },
+    "checkpoint": {
+      "type": "object",
+      "required": ["intervalTicks", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "intervalTicks": {"type": "integer", "minimum": 1, "maximum": 1000000},
+        "files": {
+          "type": "array", "minItems": 1, "maxItems": 128, "uniqueItems": true,
+          "items": {"type": "string", "maxLength": 240, "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,11}$"}
+        }
+      }
+    },
+    "ruleset": {
+      "type": "string",
+      "default": "",
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z0-9._-]*$",
+      "description": "Game and semantic revision for client compatibility. Change when payload meaning changes."
+    },
+    "requireContract": {
+      "type": "boolean",
+      "default": false,
+      "description": "Refuse legacy clients that omit the game contract ID."
+    },
+    "assets": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 128,
+      "default": [],
+      "description": "Public browser files served by exact path. Each file is at most 8 MiB and the total is at most 32 MiB. Robio also checks case collisions, credential markers and file types.",
+      "items": {
+        "type": "string",
+        "maxLength": 240,
+        "pattern": "^assets/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/){0,10}[A-Za-z0-9_-][A-Za-z0-9._-]*\\.(?:js|mjs|css|wasm|json|bin|glb|gltf|png|webp|avif|gif|jpg|jpeg|ico|woff|woff2|ttf|ogg|mp3|wav)$"
+      }
+    },
+    "presence": {
+      "type": "boolean",
+      "default": false,
+      "description": "Include a packed online-seat mask in the private game stream."
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "dependentRequired": {"idleSnapshots": ["view"], "finishWhen": ["view"]},
+      "properties": {
+        "finishWhen": {"$ref": "#/$defs/condition", "description": "Stop a live protocol 2 match when this condition holds for every seat. Mixed results are invalid."},
+        "idleSnapshots": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["everyTicks", "whenAny"],
+          "properties": {
+            "everyTicks": {"type": "integer", "minimum": 2, "maximum": 128, "description": "At most tickHz. The runtime staggers refreshes across seats."},
+            "whenAny": {
+              "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+              "items": {"$ref": "#/$defs/condition"}
+            }
+          }
+        },
+        "input": {
+          "$ref": "#/$defs/message"
+        },
+        "view": {
+          "$ref": "#/$defs/message"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "condition": {
+      "type": "object", "additionalProperties": false, "required": ["field"],
+      "oneOf": [{"required": ["equals"]}, {"required": ["notEquals"]}],
+      "properties": {
+        "field": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$", "description": "Distinct scalar from view.fields."},
+        "equals": {"type": "integer","minimum": -2147483648,"maximum": 4294967295},
+        "notEquals": {"type": "integer","minimum": -2147483648,"maximum": 4294967295}
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": [
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/fields"
+        },
+        "repeat": {
+          "$ref": "#/$defs/fields"
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8191
+        }
+      },
+      "dependentRequired": {
+        "repeat": [
+          "maxRows"
+        ],
+        "maxRows": [
+          "repeat"
+        ]
+      }
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$",
+            "not": {
+              "enum": [
+                "rows",
+                "constructor",
+                "prototype"
+              ]
+            }
+          },
+          "type": {
+            "enum": [
+              "u8",
+              "u16",
+              "u32",
+              "i8",
+              "i16",
+              "i32"
+            ]
+          },
+          "min": {
+            "type": "integer"
+          },
+          "max": {
+            "type": "integer"
+          },
+          "perSeat": {
+            "description": "Elements per seat. If specified, count must equal seats times perSeat. Used by robio resize.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          }
+        }
+      }
+    }
+  }
+}

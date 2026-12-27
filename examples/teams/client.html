@@ -1,0 +1,246 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crossline · 6v6</title>
+<style>
+*{box-sizing:border-box}body{margin:3vh auto;padding:0 3%;max-width:1040px;background:#0c131d;color:#c3cdd9;font:15px system-ui}
+header,footer,nav,section{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font:italic 800 28px system-ui;color:#fff;letter-spacing:-1px;margin:7px 0}header b{color:#83f2ce}
+nav{padding:12px 18px;background:#182536;color:#eff5ff;font:700 18px monospace;border-radius:10px 10px 0 0}
+canvas{display:block;width:100%;background:#152435}section{padding:13px 18px;background:#182536;border-radius:0 0 10px 10px}
+#blue{color:#79c6ff}#gold{color:#ffc36c}#objective{color:white}#status,#stats{font:13px monospace;color:#a6baca}
+footer{margin:20px 0 14px}footer b{color:white}#stats{border-top:1px solid #263444;padding-top:12px}
+</style>
+<header><h1>CROSSLINE</h1><b id="mode">6 vs 6</b><span id="status"></span></header>
+<nav><span id="blue"></span><span id="time"></span><span id="gold"></span></nav>
+<canvas width="960" height="540"></canvas>
+<section><b id="objective">Joining match…</b><span id="personal"></span></section>
+<footer><span><b>W S</b> move　 <b>A D</b> strafe　 <b>← →</b> turn　 <b>Space</b> fire</span><span>Two hits eliminate · 1.5 s respawn</span></footer>
+<p id="stats"></p>
+<script>
+const protocol=2
+let roster=null
+const canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d")
+const element=id=>document.getElementById(id)
+const colors=["#48afff","#ffad38"], teams=["Blue","Gold"]
+const keys=new Set(), controls=["KeyW","KeyS","ArrowLeft","ArrowRight","Space","KeyA","KeyD"]
+onkeydown=e=>{if(roster && roster.phase!==1)return;if(controls.includes(e.code)){keys.add(e.code);e.preventDefault()}}
+onkeyup=e=>keys.delete(e.code)
+onblur=()=>keys.clear()
+// The host applies at most one command per tick. Sending exactly that fast
+// leaves no room to drain a queue after a late packet. Compare the commit
+// tick with the original send time, so downlink jitter alone cannot trigger
+// a pause. Only differences matter, the clocks need no shared origin.
+class InputPacer {
+  constructor(hz) {
+    this.period=1000/hz
+    // One tick of phase variation alone is weak evidence of a stall.
+    this.stallThreshold=2
+    this.sent=new Map()
+    this.floor=this.previous=Infinity
+    this.start=0
+    this.high=0
+    this.cooldown=0
+    this.debt=0
+    this.fineAt=this.recoverUntil=0
+    this.probe=this.stuck=null
+  }
+  submit(seq,bits,now,life) {
+    this.sent.set(seq,now)
+    this.lastBits=bits
+    this.lastLife=life
+    this.latest=now
+  }
+  confirm(tick,ack,now) {
+    const sent=this.sent.get(ack)
+    // A single snapshot may acknowledge several commands.
+    for(const seq of this.sent.keys()){
+      if(seq>ack)break
+      this.sent.delete(seq)
+    }
+    if(sent===undefined){
+      // An advancing snapshot with a stationary ACK is an unused service
+      // slot. Account for commands already in flight and the latest frame.
+      // This can start recovery before the stalled packet itself is served.
+      // A longer route shifts the reference. It must not mask a new stall.
+      const reference=this.stuck??Math.min(this.floor,this.previous)
+      const excess=tick+this.sent.size-this.latest/this.period-reference
+      if(this.sent.size && now-this.latest<2*this.period && excess>=this.stallThreshold){
+        this.debt=1
+        this.recoverUntil=now+200
+      }
+      return
+    }
+    this.ackMs=Math.round(now-sent)
+    const offset=tick-sent/this.period
+    // Tick minus submit phase tracks upstream pressure independently of
+    // return-path jitter. A repeated sample withheld since this ACK was sent
+    // is already paying down that pressure. Never spend that credit twice.
+    const idle=this.lastSent!==undefined && sent-this.lastSent>=10000
+    this.lastSent=sent
+    if(idle || sent-this.start>=20000 || this.floor===Infinity){
+      this.previous=idle ? Infinity : this.floor
+      this.start=sent
+      this.floor=Infinity
+      if(idle){this.high=this.debt=0;this.probe=this.stuck=null}
+    }
+    // A longer route or a temporary server clock slip can also raise the
+    // offset. Once commands after two holds have committed, check whether
+    // the offset fell. Back off to one probe per second on a steady path.
+    const probe=this.probe
+    if(probe && probe.second!==undefined && sent>probe.second){
+      probe.low=Math.min(probe.low,offset)
+      if(++probe.samples===3){
+        if(Math.abs(probe.low-probe.before)<.75){
+          this.stuck=probe.low
+          this.fineAt=now+1000
+        }
+        this.probe=null
+      }
+    }
+    if(this.stuck!==null && Math.abs(offset-this.stuck)>1.25)this.stuck=null
+    this.offset=offset
+    this.floor=Math.min(this.floor,offset)
+    // Count vacant slots since the original submission, including slower
+    // rendering and voluntary holds. Avoid double-counting frame jitter.
+    const vacant=Math.max(0,Math.floor((this.latest-sent)/this.period+.25)-this.sent.size)
+    const extra=offset-Math.min(this.floor,this.previous)-vacant
+    // Normal frame jitter spans a whole tick. Keep single-tick corrections
+    // at two per second except just after observing unused service slots.
+    const large=extra>=2 && this.stuck===null
+    const recovering=now<this.recoverUntil && this.stuck===null
+    this.high=(large || (extra>=.8 && (recovering || sent>=this.fineAt))) ? this.high+1 : 0
+    const budget=large ? Math.min(16,Math.floor(extra)-1) : 1
+    this.debt=this.high<(large?3:4) ? 0 : budget
+  }
+  hold(bits,now,life) {
+    // A slow frame already left space for the server to catch up.
+    const gap=now-this.lastAttempt
+    this.lastAttempt=now
+    if(gap>=1.5*this.period)return false
+    // Only thin unchanged controls. A turn can consume a fresh mouse delta
+    // even when the key mask is unchanged. Keep at least every second sample.
+    if(!this.debt || bits!==this.lastBits || (bits&12) || now<this.cooldown ||
+       life!==this.lastLife || now-this.lastSent>=1500)return false
+    if(!this.probe || now-this.probe.at>1000){
+      this.probe={at:now,before:this.offset,low:Infinity,samples:0}
+    }else if(this.probe.second===undefined)this.probe.second=now
+    this.debt--
+    this.fineAt=now+(this.stuck===null ? 500 : 1000)
+    this.latest=now
+    this.cooldown=now+this.period*1.5
+    return true
+  }
+}
+let local, remote, displayed, nextInput, tickNow, result, mode, flags, cart, pacer
+function draw(bytes,tick,ack,first) {
+  const now=performance.now()
+  if(first) {
+    local=new Prediction((p,bits)=>move(p,bits,settings.hz))
+    pacer=new InputPacer(settings.hz)
+    // All remote players share the same presentation clock and shot reference.
+    remote=new RemoteHistory(settings.hz,settings.buffer,(a,b,t)=>
+      a.map((p,i)=>blendPose(p,b[i],t)||p))
+    displayed=null
+    nextInput=now
+    keys.clear()
+  }
+  tickNow=tick
+  // Heroes appends its fixed roster. The other modes have a 33-byte
+  // objective block after ten pose bytes and two life bytes per player.
+  const heroes=bytes.length===234
+  const count=heroes?12:(bytes.length-33)/12
+  const base=12*count
+  const poses=Array.from({length:count},(_,i)=>decodePlayer(bytes,i,count))
+  pacer.confirm(tick,ack,now)
+  local.confirm(poses[seat],ack)
+  remote.push(tick,poses,now)
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+  const word=i=>view.getUint16(i,true)
+  if(heroes){
+    roster=readRoster(bytes,word,first)
+    // Background tabs stop painting. Renew ready votes on the server clock
+    // while the lobby is running, independently of the render loop.
+    if(roster.phase!==1)lobbyIntent(local.player.life)
+  }
+  mode=bytes[base]
+  result=bytes[base+1]
+  flags=[base+8,base+13].map(i=>({x:word(i),y:word(i+2),carrier:bytes[i+4]}))
+  cart=word(base+18)
+  const names=["Slayer","Capture the flag","Payload"]
+  element("mode").textContent=Math.ceil(count/2)+" vs "+Math.floor(count/2)+"   /   "+names[mode]
+  const alive=team=>poses.filter((p,i)=>i%2===team && p.hp).length
+  const score=team=>mode===2 ? (team ? "DEFEND" : Math.floor((cart-200)/6)+"%") : word(base+4+2*team)
+  element("blue").textContent="BLUE  "+score(0)+"   ·   "+alive(0)+" alive"
+  element("gold").textContent=alive(1)+" alive   ·   "+score(1)+"  GOLD"
+  const seconds=Math.ceil(word(base+2)/30)
+  element("time").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")
+  const flagText=f=>f.carrier===255?"home":f.carrier===254?"dropped":"P"+(f.carrier+1)
+  const objective=["First to 30 eliminations",
+    "First to 2 captures   ·   Blue flag "+flagText(flags[0])+"   ·   Gold flag "+flagText(flags[1]),
+    (seat%2?"Stop the cart":"Escort the cart")+"   ·   "+["Stationary","Moving","Contested"][bytes[base+20]]]
+  element("objective").textContent=result?["","Blue wins","Gold wins","Draw"][result]:objective[mode]
+  element("personal").textContent=teams[seat%2]+"   /   "+poses[seat].hp+" HP   ·   "+poses[seat].score+" eliminations"
+  element("stats").textContent="Tick "+tick+" · ACK "+ack+" · pending "+local.pending.length+" · corrections "+
+    local.corrections+" · input ACK "+(pacer.ackMs===undefined?"—":pacer.ackMs+" ms")+
+    " · simulated RTT "+settings.rtt+" ms · jitter ±"+settings.jitter+" ms · loss "+settings.loss+"%"
+}
+function marker(p,m,{dx,dy},color,label) {
+  const a=m.x-p.x,b=m.y-p.y,z=dx*a+dy*b
+  if(z<=0)return
+  const x=480+560*(dx*b-dy*a)/z, y=Math.max(55,270-560*110/z)
+  rect("#0c131de6",x-51,y-18,102,26)
+  ctx.fillStyle=color;ctx.font="bold 14px monospace";ctx.textAlign="center"
+  ctx.fillText(label,x,y)
+  rect(color,x-2,y+8,4,10)
+}
+function radar(p,poses) {
+  rect("#091523cc",18,18,156,156)
+  const dot=(q,color,size)=>rect(color,26+q.x*.14-size/2,26+q.y*.14-size/2,size,size)
+  if(mode===1) flags.forEach((f,i)=>{dot(f,"white",13);dot(f,colors[i],9)})
+  if(mode===2){rect("#b6c0c977",54,94,84,4);dot({x:cart,y:500},"#90ffbf",12)}
+  poses.forEach((q,i)=>{if(i!==seat && q.hp)dot(q,colors[i%2],6)})
+  const angle=p.heading*Math.PI/180
+  dot(p,"white",8)
+  dot({x:p.x+65*Math.cos(angle),y:p.y+65*Math.sin(angle)},"white",4)
+}
+function frame(now) {
+  requestAnimationFrame(frame)
+  if(!ready || !local)return
+  if(now>=nextInput && (roster ? roster.phase===1 : !result)){
+    const interval=1000/settings.hz
+    // A lobby or hidden tab leaves an expired deadline. Starting half a
+    // tick apart can queue the second input before we have a baseline.
+    if(now-nextInput>=interval)nextInput=now
+    nextInput=Math.max(nextInput+interval,now+interval*.5)
+    let bits=local.player.hp?controls.reduce((mask,key,i)=>mask | (keys.has(key)<<i),0):0
+    if(roster && local.player.hp)bits=aimInput(bits)
+    if(displayed && local.pending.length<128 && tickNow-displayed.left<256 && !pacer.hold(bits,now,local.player.life)){
+      const life=local.player.life
+      const intent=roster?heroIntent(bits,life):[bits,life&255,life>>8]
+      const seq=send(intent,bits&16?displayed:null)
+      if(seq!==undefined){
+        pacer.submit(seq,bits,performance.now(),life)
+        local.submit(seq,bits)
+      }
+    }
+  }
+  displayed=remote.sample(now)
+  const p=local.player, poses=displayed.pose, camera=arena(p)
+  if(roster)drawRange(p,camera)
+  const depth=q=>(q.x-p.x)*camera.dx+(q.y-p.y)*camera.dy
+  poses.map((q,i)=>({q,i})).filter(o=>o.i!==seat && o.q.hp)
+    .sort((a,b)=>depth(b.q)-depth(a.q)).forEach(({q,i})=>roster?drawSuit(p,q,camera,i):avatar(p,q,camera,colors[i%2]))
+  if(mode===1)flags.forEach((f,i)=>marker(p,f,camera,colors[i],teams[i]+" flag"))
+  if(mode===2)marker(p,{x:cart,y:500},camera,"#90ffbf","PAYLOAD")
+  if(roster && p.hp)drawBlaster(p)
+  else weapon(p)
+  radar(p,poses)
+  if(roster)drawHeroHud(poses,p,camera)
+  if(result && (!roster||roster.phase===2)){
+    rect("#0c131de6",0,0,960,540)
+    ctx.fillStyle="#fff";ctx.font="bold 40px system-ui";ctx.textAlign="center"
+    ctx.fillText(element("objective").textContent,480,270)
+  }
+}
+requestAnimationFrame(frame)

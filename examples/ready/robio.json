@@ -1,0 +1,16 @@
+{
+  "protocol": 1,
+  "seats": 2,
+  "tickHz": 0,
+  "presence": true,
+  "ruleset": "ready-v1",
+  "assets": ["assets/ready.css", "assets/transport.js"],
+  "command": ["./ready-game"],
+  "layout": {
+    "input": {"fields": [{"name": "ready", "type": "u8", "max": 1}]},
+    "view": {"fields": [
+      {"name": "onlineMask", "type": "u8", "max": 3},
+      {"name": "readyMask", "type": "u8", "max": 3}
+    ]}
+  }
+}

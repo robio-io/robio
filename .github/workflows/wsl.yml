@@ -1,0 +1,46 @@
+name: Windows WSL smoke
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Robio npm packages run on master or a release tag
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  standalone:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      RUN_ID: ${{ inputs.build_run }}
+    steps:
+      - name: Fetch the tested Linux x64 artifact from this repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'Invalid build ID' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($run.conclusion -ne 'success' -or $run.path -ne '.github/workflows/npm-release.yml' -or
+              $run.event -notin @('workflow_dispatch','push') -or
+              $run.head_branch -notmatch '^(master|v[0-9]+\.[0-9]+\.[0-9]+)$') { throw 'Unexpected build' }
+          gh run download $env:RUN_ID --repo $env:GITHUB_REPOSITORY --name npm-linux-x64 --dir dist
+          if ($LASTEXITCODE) { throw 'Artifact download failed' }
+      - name: Run the downloaded CLI in Ubuntu 24.04 under WSL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rootfs = Join-Path $env:RUNNER_TEMP rootfs.tar.gz
+          $folder = Join-Path $env:RUNNER_TEMP ubuntu
+          curl.exe --fail --location --retry 3 https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz --output $rootfs
+          if ((Get-FileHash $rootfs -Algorithm SHA256).Hash -ne '2a790896740b14d637dbdc583cce1ba081ac53b9e9cdb46dc09a2f73abbd9934') { throw 'Unexpected Ubuntu image' }
+          wsl.exe --import RobioTest $folder $rootfs --version 1
+          if ($LASTEXITCODE) { throw 'WSL import failed' }
+          try {
+            wsl.exe -d RobioTest -u root -- bash -ec 'cd dist; sha256sum -c *.tar.gz.sha256; mkdir /tmp/cli; tar -xzf *.tar.gz --strip-components=1 -C /tmp/cli; cd /tmp/cli; ./robio --version; ./robio simulate --example duel --seed 42 --json; ./robio docs integration >/dev/null'
+            if ($LASTEXITCODE) { throw 'WSL simulation failed' }
+          } finally {
+            wsl.exe --unregister RobioTest
+          }

@@ -1,0 +1,41 @@
+name: Report a bug
+description: Help us reproduce a problem installing, integrating or playing with Robio.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Remove links to rooms, invitations, codes, player data, keys, paths, private game source and raw logs. Use [private reporting](https://github.com/robio-io/robio/security/advisories/new) for vulnerabilities.
+  - type: dropdown
+    id: step
+    attributes:
+      label: Where did you get stuck?
+      options:
+        - Install
+        - First game
+        - Integrating a project
+        - Hosting or joining
+        - Reconnect or replay
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Smallest steps to reproduce
+      description: Include the command without credentials, what you expected and what happened instead. Use a starter if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Review and paste the output of robio doctor --report (0.1.2+), or give your Robio version, OS, CPU and browser.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before posting
+      options:
+        - label: I removed sensitive material and understand that this issue is public.
+          required: true

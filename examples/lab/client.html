@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Robio game lab</title>
+<style>
+body{max-width:780px;margin:6vh auto;padding:0 5%;background:#101823;color:#f4f6fa;font:17px/1.55 system-ui}
+header,footer{display:flex;gap:16px;align-items:center;justify-content:space-between;font:14px monospace;color:#a6c7e0}
+h1{font-size:clamp(36px,7vw,60px);letter-spacing:-2px;margin:32px 0 8px;line-height:1.1}
+p{color:#c1cfe0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px;margin:32px 0}
+article{text-align:center;background:#1b2b3f;padding:12px 5px;border-radius:8px;color:#acc3da;font:13px monospace}
+strong{display:block;font:bold 28px system-ui;color:#fff}
+aside{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 32px}button{font:600 21px system-ui;padding:14px 20px;min-width:58px;border:0;border-radius:8px;background:#8decca;color:#12292d;cursor:pointer}
+button:hover{background:#d7fff1}button:disabled{background:#324459;color:#a7b6c5;cursor:default}
+footer{padding-top:18px;border-top:1px solid #304056}
+</style>
+<header><span>ROBIO / LAB</span><span id="status">Joining…</span></header>
+<h1></h1><p id="rules"></p><section></section><b id="phase"></b><aside></aside>
+<footer><span id="room"></span><span id="stats"></span></footer>
+<script>
+const game=__GAME__
+const protocol=game.mode==="live"?2:1
+const ui=s=>document.querySelector(s)
+ui("h1").textContent=document.title=game.title
+ui("#rules").textContent=game.goal+(protocol===2?" Everyone must act to start. Last choice each second counts.":"")
+ui("#room").textContent=game.seats+" players · "+game.mode
+if(["three-lines","gravity","bridge","knight-path"].includes(game.id)){
+  ui("section").style.gridTemplateColumns="repeat(3,1fr)"
+  ui("aside").style.cssText="display:grid;grid-template-columns:repeat(3,1fr)"
+}
+ui("#phase").setAttribute("aria-live","polite")
+let current=0,waiting=false,selected=0
+const buttons=Array.from({length:game.choices},(_,i)=>{
+  const b=document.createElement("button")
+  b.textContent=i+1
+  b.onclick=()=>{
+    const rev=protocol===2?0:current
+    if(send([i+1,rev&255,rev>>8])===undefined)return
+    selected=i+1
+    if(protocol===1){
+      waiting=true
+      for(const button of buttons)button.disabled=true
+    }
+  }
+  ui("aside").append(b)
+  return b
+})
+// Each lab game has a fixed layout. A live game may send 30 views per
+// second even when every displayed value is unchanged.
+const values=game.labels.map(name=>{
+  const field=document.createElement("article"), value=document.createElement("strong")
+  field.textContent=name
+  field.append(value)
+  ui("section").append(field)
+  return value
+})
+function draw(view,tick,ack,first){
+  const [win,turn,lo,hi,submitted]=view
+  const revision=lo+hi*256
+  const rejected=!first && waiting && sequence===ack && revision===current && !submitted
+  if(first||revision!==current)selected=0
+  current=revision
+  if(first||sequence===ack)waiting=false
+  for(let i=0;i<values.length;i++){
+    const text=String(view[i+5])
+    if(values[i].textContent!==text)values[i].textContent=text
+  }
+  const phase=win===255?"Draw":win===254?"Shared victory":win?"Player "+win+" wins":submitted?(protocol===2?"Selected · Change before next step":"Locked in · Waiting for other players"):
+    rejected?"Move "+selected+" rejected · Try a different choice":
+    turn && turn!==seat+1?"Player "+turn+" to move":"Choose your move"
+  if(ui("#phase").textContent!==phase)ui("#phase").textContent=phase
+  const disabled=!!(win||(submitted&&protocol===1)||waiting||(turn&&turn!==seat+1))
+  for(const [index,b] of buttons.entries()){
+    if(b.disabled!==disabled)b.disabled=disabled
+    const highlighted=!!submitted&&index+1===selected
+    if(b.highlighted!==highlighted){
+      b.highlighted=highlighted
+      b.style.outline=highlighted?"2px solid #f5bd64":"none"
+    }
+  }
+  ui("#stats").textContent="Step "+current+" · Tick "+tick+" · ACK "+ack
+}

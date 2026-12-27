@@ -1,0 +1,101 @@
+{
+  "finishWhen": {"field":"result","notEquals":0},
+  "idleSnapshots": {
+    "everyTicks": 30,
+    "whenAny": [
+      {"field": "hp", "equals": 0},
+      {"field": "result", "notEquals": 0}
+    ]
+  },
+  "input": {
+    "fields": [
+      {
+        "name": "buttons",
+        "type": "u8",
+        "max": 31
+      },
+      {
+        "name": "angle",
+        "type": "u16",
+        "max": 359
+      }
+    ]
+  },
+  "view": {
+    "fields": [
+      {
+        "name": "radius",
+        "type": "u16"
+      },
+      {
+        "name": "alive",
+        "type": "u8",
+        "max": 100
+      },
+      {
+        "name": "result",
+        "type": "u8"
+      },
+      {
+        "name": "shots",
+        "type": "u16"
+      },
+      {
+        "name": "hits",
+        "type": "u16"
+      },
+      {
+        "name": "storm",
+        "type": "u16"
+      },
+      {
+        "name": "elapsed",
+        "type": "u16"
+      },
+      {
+        "name": "x",
+        "type": "u16"
+      },
+      {
+        "name": "y",
+        "type": "u16"
+      },
+      {
+        "name": "hp",
+        "type": "u8"
+      },
+      {
+        "name": "kills",
+        "type": "u8"
+      },
+      {
+        "name": "cooldown",
+        "type": "u8"
+      }
+    ],
+    "repeat": [
+      {
+        "name": "seat",
+        "type": "u8",
+        "max": 99
+      },
+      {
+        "name": "x",
+        "type": "u16",
+        "max": 6000
+      },
+      {
+        "name": "y",
+        "type": "u16",
+        "max": 6000
+      },
+      {
+        "name": "hp",
+        "type": "u8",
+        "min": 1,
+        "max": 100
+      }
+    ],
+    "maxRows": 99
+  }
+}

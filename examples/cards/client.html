@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blind Three · Robio</title>
+<style>
+body{margin:10vh auto;background:#093932;color:#fff8e8;font:18px system-ui;max-width:600px;padding:0 6%}
+header,footer{display:flex;justify-content:space-between;letter-spacing:2px;font:13px monospace;color:#a0e7c9}
+h1{font:normal 64px Georgia;margin-bottom:10px}#cards{display:flex;gap:3%;margin:36px 0;min-height:150px}
+#cards button{width:30%;aspect-ratio:5/7;border-radius:12px;background:#fff8e8;color:#863531;font:60px Georgia;cursor:pointer;border:5px double #88593c;box-shadow:0 8px #03241d}
+#cards button:hover{transform:translateY(-6px)}#cards button:disabled{opacity:.55;cursor:default}
+#cards:empty{display:none}
+#score{line-height:1.7;letter-spacing:1px}
+#result:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:center;max-width:440px;margin:0 auto}
+#result h3{grid-column:1/-1;margin:0;font:700 14px system-ui;letter-spacing:2px;text-transform:uppercase;color:#ffdb87}
+#result div{background:#fff8e8;color:#093932;border-radius:14px;padding:12px;font-weight:700}
+#result strong{display:block;font:normal clamp(44px,12vw,74px)/1.1 Georgia}
+body.finished h1,body.finished p{display:none}
+body.finished #score{justify-content:center;text-align:center;margin-top:16px}
+body.finished #round{text-align:center;margin:clamp(10px,6vh,52px) 0 18px}
+@media(max-width:520px),(max-height:660px){
+ body{margin:4vh auto;font-size:16px}
+ h1{font-size:clamp(34px,10vw,48px);margin:20px 0 8px}
+ h2{font-size:clamp(21px,6vw,28px)}
+ #cards{margin:18px 0 24px;min-height:0}
+ #cards button{font-size:clamp(32px,11vw,48px)}
+ header{gap:12px;flex-wrap:wrap}
+}
+</style>
+<header>ROBIO / 02 <span id="status"></span></header>
+<h1>Blind Three</h1>
+<p>Choose a card in secret. Higher card wins the round. Each card plays once.</p>
+<h2 id="round" aria-live="polite"></h2>
+<section id="result" hidden>
+  <h3>Final score</h3>
+  <div>Player 1 <strong id="one"></strong></div>
+  <div>Player 2 <strong id="two"></strong></div>
+</section>
+<div id="cards"></div><footer id="score"></footer>
+<script>
+const protocol = 1
+function draw([turn, a, b, lastA, lastB, bid, ...cards]) {
+  const finished = turn > 3
+  document.body.classList.toggle("finished", finished)
+  document.querySelector("#one").textContent = a
+  document.querySelector("#two").textContent = b
+  document.querySelector("#result").hidden = !finished
+  document.querySelector("#round").textContent = finished ? "Player " + (a>b?1:2) + " wins · " + Math.max(a,b) + "–" + Math.min(a,b) :
+    bid ? "Played " + bid + " · waiting for opponent" : "Round " + turn + " / 3"
+  document.querySelector("#score").textContent = finished ? "Last reveal " + lastA + " vs " + lastB : "P1 " + a + "  ·  P2 " + b +
+    (lastA ? "    /    Last reveal " + lastA + " vs " + lastB : "")
+  document.querySelector("#cards").replaceChildren(...cards.map(card => {
+    const button = document.createElement("button")
+    button.textContent = card
+    button.disabled = !!bid
+    button.onclick = () => send([turn, card])
+    return button
+  }))
+}

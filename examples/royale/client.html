@@ -1,0 +1,145 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last Circle · Robio</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 3%;max-width:1120px;background:#101718;color:#dce9e6;font:15px system-ui}
+header,nav,footer,section{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:20px}h1{font:italic 900 32px system-ui;letter-spacing:-1.5px;margin:0;color:#faf7ee}h1 span{color:#c6ff73}
+nav,section{background:#1c282a;padding:14px 20px;font:600 16px monospace}
+nav{border-radius:10px 10px 0 0}section{border-radius:0 0 10px 10px}
+canvas{display:block;width:100%;background:#122023;cursor:crosshair}
+#status,#stats,footer{font:13px monospace;color:#a4b9b8}footer{margin-top:20px}b{color:#ffffff}
+#health,#near{color:#c6ff73}#storm{color:#ffc073}#stats{border-top:1px solid #2d3a3b;padding-top:14px}
+</style>
+<header><h1>LAST <span>CIRCLE</span></h1><b>Solo　/　100 players</b><span id="status"></span></header>
+<nav><span id="alive">Connecting…</span><span id="kills"></span><span id="storm"></span></nav>
+<canvas width="1000" height="580" aria-label="Battle royale arena"></canvas>
+<section><span id="health"></span><span id="goal">Stay inside the circle</span><span id="near"></span></section>
+<footer><span><b>W A S D</b> Move　 <b>Mouse</b> Aim　 <b>Click or Space</b> Fire</span><span>One life · Last survivor wins</span></footer>
+<p id="stats"></p>
+<script>
+const protocol=2, canvas=document.querySelector("canvas"), ctx=canvas.getContext("2d")
+const ui=id=>document.getElementById(id)
+const keys=new Set(), controls=["KeyW","KeyS","KeyA","KeyD","Space"]
+let local,remote,displayed,nextInput,revision,lastPaint,radius,result,alive,angle=45,trigger=false,seen=new Set()
+onkeydown=e=>{if(controls.includes(e.code)){keys.add(e.code);e.preventDefault()}}
+onkeyup=e=>keys.delete(e.code)
+onblur=()=>{keys.clear();trigger=false}
+canvas.onpointermove=e=>{
+  const r=canvas.getBoundingClientRect()
+  angle=(Math.round(Math.atan2((e.clientY-r.top)*580/r.height-290,
+    (e.clientX-r.left)*1000/r.width-500)*180/Math.PI)+360)%360
+}
+canvas.onpointerdown=e=>{canvas.onpointermove(e);trigger=true}
+onpointerup=()=>trigger=false
+function advance(p,bits){
+  if(!p.hp)return
+  const x=((bits>>3)&1)-((bits>>2)&1),y=((bits>>1)&1)-(bits&1),speed=x&&y?7:10
+  p.x=Math.max(0,Math.min(6000,p.x+speed*x))
+  p.y=Math.max(0,Math.min(6000,p.y+speed*y))
+}
+function blend(a,b,t){
+  const out=new Map()
+  for(const [id,p] of a){
+    const q=b.get(id)
+    if(q)out.set(id,{x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,hp:p.hp})
+  }
+  return out
+}
+function draw(bytes,tick,ack,first){
+  const now=performance.now()
+  if(first){
+    local=new Prediction(advance)
+    remote=new RemoteHistory(settings.hz,settings.buffer,blend)
+    keys.clear();trigger=false;displayed=null;lastPaint=null;nextInput=now
+  }
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),word=i=>v.getUint16(i,true)
+  revision=tick;radius=word(0);alive=bytes[2];result=bytes[3]
+  local.confirm({x:word(12),y:word(14),hp:bytes[16],cd:bytes[18],life:1,heading:0},ack)
+  const actors=new Map()
+  for(let i=19;i<bytes.length;i+=6)actors.set(bytes[i],{x:word(i+1),y:word(i+3),hp:bytes[i+5]})
+  // A later re-entry must not interpolate from a pre-exit position.
+  for(const id of seen)if(!actors.has(id)){
+    for(const sample of remote.samples)sample.pose.delete(id)
+  }
+  seen=new Set(actors.keys())
+  remote.push(tick,actors,now)
+  ui("alive").textContent=alive+" / 100 alive"
+  ui("kills").textContent=bytes[17]+" eliminations"
+  ui("health").textContent=bytes[16]+" HP"
+  ui("near").textContent=actors.size+" nearby"
+  ui("storm").textContent="Radius "+radius+" · "+Math.ceil((660-word(10))/30)+" s left"
+  ui("stats").textContent="Tick "+tick+" · ACK "+ack+" · "+bytes.length+" B view · "+settings.rtt+
+    " ms RTT · ±"+settings.jitter+" ms jitter · "+settings.loss+"% loss"
+}
+function circle(x,y,r,color,width=0){
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2)
+  if(width){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+  else{ctx.fillStyle=color;ctx.fill()}
+}
+function line(x,y,a,b,color,w){
+  ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke()
+}
+function actor(x,y,hp,color){
+  circle(x+2,y+4,16,"#09131788")
+  circle(x,y,15,"#101719")
+  circle(x,y,12,color)
+  circle(x-3,y-3,5,"#ffffff88")
+  ctx.fillStyle="#101719";ctx.fillRect(x-16,y-25,32,5)
+  ctx.fillStyle=color;ctx.fillRect(x-15,y-24,hp*.3,3)
+}
+function paint(p,actors){
+  const scale=.6, x=a=>500+(a-p.x)*scale,y=b=>290+(b-p.y)*scale
+  const safe="#c6ff73", threat="#ff8267", centerX=x(3000),centerY=y(3000)
+  ctx.fillStyle="#10191c";ctx.fillRect(0,0,1000,580)
+  ctx.fillStyle="#223737";ctx.fillRect(x(0),y(0),3600,3600)
+  for(let i=0;i<=6000;i+=100){
+    const c=i%500?"#2a4241":"#3a5551"
+    line(x(i),y(0),x(i),y(6000),c,1);line(x(0),y(i),x(6000),y(i),c,1)
+  }
+  ctx.beginPath();ctx.rect(0,0,1000,580);ctx.moveTo(centerX+radius*scale,centerY);ctx.arc(centerX,centerY,radius*scale,0,2*Math.PI)
+  ctx.fillStyle="#de594b48";ctx.fill("evenodd")
+  circle(centerX,centerY,radius*scale,"#ffc073",3)
+  circle(500,290,500*scale,"#d5ffe740",1)
+  for(const [id,q] of actors)if(seen.has(id))actor(x(q.x),y(q.y),q.hp,threat)
+  if(p.hp){
+    const a=angle*Math.PI/180,dx=Math.cos(a),dy=Math.sin(a)
+    line(500,290,500+dx*300,290+dy*300,p.cd>=13?"#fff2a4":"#d4ff8266",p.cd>=13?3:1)
+    line(500,290,500+dx*24,290+dy*24,"#f0ffd8",6)
+    actor(500,290,p.hp,safe)
+  }
+  // Only the storm, map boundary and your own position appear on the map.
+  ctx.fillStyle="#0c1719e8";ctx.fillRect(834,18,148,148)
+  ctx.strokeStyle="#799891";ctx.lineWidth=1;ctx.strokeRect(852,36,112,112)
+  circle(908,92,radius*112/6000,"#ffc073",1.5)
+  circle(852+p.x*112/6000,36+p.y*112/6000,4,safe)
+  const outside=Math.hypot(p.x-3000,p.y-3000)>radius
+  ui("goal").textContent=outside?"Storm damage · Move to center":"Inside the circle"
+  if(result || !p.hp){
+    ctx.fillStyle="#081317ce";ctx.fillRect(0,0,1000,580)
+    ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="bold 38px system-ui"
+    ctx.fillText(result===255?"Draw":result===seat+1?"Victory":result?"Player "+result+" wins":"Eliminated",500,300)
+    ui("goal").textContent=result?"Round complete":"Out of play"
+  }
+}
+function frame(now){
+  requestAnimationFrame(frame)
+  if(!ready || !local)return
+  // The overlay and minimap only change on authoritative updates.
+  const playing=!result && local.player.hp>0
+  if(!playing && lastPaint===revision)return
+  if(now>=nextInput && playing){
+    const interval=1000/settings.hz
+    nextInput=Math.max(nextInput+interval,now+interval*.5)
+    const bits=controls.reduce((bits,key,i)=>bits | (keys.has(key)<<i),trigger?16:0)
+    if(displayed && local.pending.length<128 && revision-displayed.left<256){
+      const seq=send([bits,angle&255,angle>>8],bits&16?displayed:null)
+      if(seq!==undefined)local.submit(seq,bits)
+    }
+  }
+  displayed=remote.sample(now)
+  paint(local.player,displayed.pose)
+  lastPaint=revision
+}
+requestAnimationFrame(frame)

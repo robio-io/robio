@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ready check · Robio</title>
+<link rel="stylesheet" href="/assets/ready.css">
+<main>
+<p id="status">Connecting…</p>
+<h1>Ready check</h1>
+<p id="hint" aria-live="polite">Waiting for the server.</p>
+<section>Player 1 <span id="one"></span></section>
+<section>Player 2 <span id="two"></span></section>
+<button disabled>Ready up</button>
+</main>
+<script>
+const protocol=1
+// Pinned at build time from robio codec examples/ready --json.
+globalThis.ROBIO_CONTRACT_ID="352671318023516d6d5a51c04e2f47e3"
+const button=document.querySelector("button")
+const players=["#one","#two"].map(id=>document.querySelector(id))
+let chosen=false
+button.onclick=()=>{if(send([Number(!chosen)]))button.disabled=true}
+function draw([online, votes]) {
+  players.forEach((p,i)=>{
+    const bit=1<<i
+    p.textContent=votes&bit?"Ready":online&bit?"In lobby":"Offline"
+    p.dataset.ready=Boolean(votes&bit)
+  })
+  chosen=Boolean(votes&(1<<seat))
+  button.disabled=!(online&(1<<seat))
+  button.textContent=chosen?"Cancel ready":"Ready up"
+  document.querySelector("#hint").textContent=votes===3?"Both players are ready.":online===3?
+    "Both players are here. Ready up to confirm.":"Waiting for both players to join."
+}
+</script>
+<script src="/assets/transport.js"></script></html>

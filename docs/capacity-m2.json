@@ -1,0 +1,74 @@
+{
+  "duel": {
+    "local": {
+      "max-p95-us": 101,
+      "max-down-kbps": 6,
+      "max-worker-rss-mib": 34
+    },
+    "asymmetric": {
+      "max-p95-us": 94,
+      "max-down-kbps": 4,
+      "max-worker-rss-mib": 34
+    }
+  },
+  "slayer": {
+    "local": {
+      "max-p95-us": 247,
+      "max-down-kbps": 47,
+      "max-worker-rss-mib": 35
+    },
+    "asymmetric": {
+      "max-p95-us": 274,
+      "max-down-kbps": 47,
+      "max-worker-rss-mib": 35
+    }
+  },
+  "ctf": {
+    "local": {
+      "max-p95-us": 279,
+      "max-down-kbps": 47,
+      "max-worker-rss-mib": 35
+    },
+    "asymmetric": {
+      "max-p95-us": 315,
+      "max-down-kbps": 47,
+      "max-worker-rss-mib": 35
+    }
+  },
+  "payload": {
+    "local": {
+      "max-p95-us": 265,
+      "max-down-kbps": 47,
+      "max-worker-rss-mib": 35
+    },
+    "asymmetric": {
+      "max-p95-us": 281,
+      "max-down-kbps": 48,
+      "max-worker-rss-mib": 35
+    }
+  },
+  "heroes": {
+    "local": {
+      "max-p95-us": 303,
+      "max-down-kbps": 144,
+      "max-worker-rss-mib": 36
+    },
+    "asymmetric": {
+      "max-p95-us": 404,
+      "max-down-kbps": 87,
+      "max-worker-rss-mib": 36
+    }
+  },
+  "royale": {
+    "local": {
+      "max-p95-us": 2853,
+      "max-down-kbps": 689,
+      "max-worker-rss-mib": 35
+    },
+    "asymmetric": {
+      "max-p95-us": 2913,
+      "max-down-kbps": 432,
+      "max-worker-rss-mib": 35
+    }
+  }
+}
