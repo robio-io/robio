@@ -4,11 +4,10 @@ Start a local game, make a move and invite another player. Robio runs on your ma
 
 ## Check your setup
 
-Use macOS or Linux on Apple silicon, ARM64 or x64. Linux needs glibc 2.35 or newer. On Windows, install and run the Linux tools inside WSL. Use Node.js 20+ for npm and Python 3.9+ for the browser starters. Work in a new directory so you know which project will run.
+Use macOS or Linux on Apple silicon, ARM64 or x64. Linux needs glibc 2.35 or newer. On Windows, install and run the Linux tools inside WSL. Use Node.js 20+ for npm. The default FPS runs offline with Robio. Python templates require Python 3.9+. Work in a new directory so you know which project will run.
 
 ```sh
 node --version
-python3 --version
 npm install -g @robioio/robio
 robio --version
 robio doctor

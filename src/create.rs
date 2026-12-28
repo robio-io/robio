@@ -157,7 +157,17 @@ pub fn resize(
     let old = project::manifest(root)?;
     let before = old.contract().hex();
     ensure!(old.seats >= 2, "expected a multiplayer FPS project");
-    let standard = manifest["layout"] == layout(old.seats)? && old.tick_hz == 30;
+    let standard_rate = old.tick_hz == 30;
+    #[cfg(feature = "wasm")]
+    let standard_rate = standard_rate || old.command[0] == "robio:wasm";
+    let standard = manifest["layout"] == layout(old.seats)? && standard_rate;
+    let baseline = |seats| {
+        #[cfg(feature = "wasm")]
+        if old.command[0] == "robio:wasm" {
+            return crate::wasm::opening(seats, old.tick_hz);
+        }
+        scenario(seats)
+    };
     ensure!(
         standard || replacement.is_some(),
         "custom layout or tick rate. Declare perSeat on each roster field and supply --scenario FILE for the new capacity"
@@ -175,7 +185,7 @@ pub fn resize(
     if n == old.seats {
         return Ok(json!({"ok":true,"changed":false,"seats":n,"contractId":before}));
     }
-    let custom = serde_json::from_slice::<Value>(&original[2])? != scenario(old.seats);
+    let custom = serde_json::from_slice::<Value>(&original[2])? != baseline(old.seats);
     ensure!(
         !custom || reset_scenario || replacement.is_some(),
         "custom scenario detected. Supply --scenario FILE for the new capacity or --reset-scenario for the standard FPS fixture. Both back up your assertions."
@@ -235,7 +245,7 @@ pub fn resize(
         }
         String::from_utf8(bytes)?
     } else {
-        scenario(n).to_string()
+        baseline(n).to_string()
     };
     let updated = [
         format!("{manifest:#}\n"),

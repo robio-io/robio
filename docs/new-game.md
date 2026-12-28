@@ -12,11 +12,10 @@ Build an original fast-paced 6v6 browser FPS with Robio. Follow the new-game gui
 
 ## Install and create
 
-Use macOS or Linux, including Linux inside WSL. Browser templates use Python 3.9+. Check for an installed CLI first. Use Node.js 20+ for npm or a matching standalone build. These instructions require Robio 0.1.5 or later. If the installed version is older and no matching build is available, try `robio init arena --example slayer` and `robio dev arena` for a fixed 6v6 example.
+Use Robio 0.1.9 or newer for this workflow. The default 60 Hz FPS includes an offline Rust/WASM worker. Players open a browser. The developer only needs the CLI on macOS or Linux (including WSL), plus Node.js 20+ if using npm. Other templates and the optional `--template fps-python` starter require Python 3.9+.
 
 ```sh
 robio --version
-python3 --version
 ```
 
 If Robio is missing or older, install the current release and check the version again.
@@ -33,18 +32,18 @@ robio new arena --template fps --players 12
 cd arena
 ```
 
-Choose `fps` for a flexible team shooter, `cards` for private turns, `duel` for two real-time players, `heroes` for voting and roles or `royale` for a large arena. Only `fps` accepts a capacity override. See [game examples](catalog.md) for more starters.
+Choose `fps` for a flexible team shooter, `cards` for private turns, `duel` for two real-time players, `heroes` for voting and roles or `royale` for a large arena. The FPS templates accept a starting capacity. `fluxyard` is an alias for `fps`. Use `--hz 30` through `--hz 128` for local WASM games. Keep the default 60 Hz for Cloud. See [game examples](catalog.md) for more starters.
 
 ## Make it your own
 
 Read AGENTS.md and the files in this directory. Create a distinct game matching the request. A renamed template alone is unfinished.
 
-- **game.py** owns the simulation, scoring, collisions, cooldowns, spawn points and per-seat views. Accept intent from the assigned player. Validate it on the server. Keep all state needed after a restart in the checkpoint. Use ticks for time.
+- **game.rs** owns the simulation, scoring, collisions, cooldowns, spawn points and per-seat views. Accept intent from the assigned player. Validate it on the server. Keep all state needed after a restart in the checkpoint. Use the configured rate for timing. After changing this file run `robio wasm-build` before testing. The first rebuild retrieves a pinned compiler into a private cache. No Cargo project or manual toolchain setup is needed. Only compile trusted sources. Keep the single-file ABI, exports, no-import design and shared public view. Cloud receives the compiled game.wasm. Keep secrets and hidden per-player state out of the shared view. Python starters use game.py instead.
 - **client.html** draws the game and captures input. Edit controls, HUD, effects, camera and prediction here. Keep prediction in sync with server movement. The included browser transport handles WebSockets, acknowledgements and reconnects. Keep that code intact unless the protocol changes.
-- **robio.json** declares the worker, seat limit, simulation rate, binary layout and public assets. Use `workerFiles` for extra server dependencies and include them in `checkpoint.files`. Repeat `--include relative/path` for each extra dependency in preflight and publish. Put browser assets under assets/ and list them in `assets`. Use relative paths.
+- **robio.json** declares the worker, seat limit, simulation rate, binary layout and public assets. On Python projects use `workerFiles` for extra server dependencies and include them in `checkpoint.files`. Repeat `--include relative/path` for each extra dependency in preflight and publish. Put browser assets under assets/ and list them in `assets`. Use relative paths.
 - **scenario.json** contains deterministic actions and expected player views. Add cases for your mechanics, a valid action, an invalid or stale action and a result. Check expected outcomes independently. Include both teams. Preserve offline play.
 
-The FPS starter uses protocol 2 at 30 Hz. Input is three bytes, a button mask then a little-endian 16-bit life number. Buttons are forward 1, back 2, left turn 4, right turn 8, fire 16 and strafe 32 or 64. Each ten-byte pose has two unsigned 16-bit coordinates, a 16-bit heading, one health byte, a 16-bit score and one cooldown byte. All poses precede the life counters and objective block. Keep the wire format when changing visuals or tuning gameplay.
+The FPS starter uses protocol 2 at 60 Hz by default. Input is three bytes, a button mask then a little-endian 16-bit life number. Buttons are forward 1, back 2, left turn 4, right turn 8, fire 16 and strafe 32 or 64. Each ten-byte pose has two unsigned 16-bit coordinates, a 16-bit heading, one health byte, a 16-bit score and one cooldown byte. All poses precede the life counters and objective block. Keep the wire format when changing visuals or tuning gameplay.
 
 For wire changes read `robio docs live`, `robio docs layout` and `robio codec --kind view --json`. The combined reference from `robio docs protocol --json` uses `live` for the game protocol, `simulator` for the offline simulator and `protocol` for a version number. Update both ends before refreshing the contract marker. Use `robio transport --out transport-new.js` for a new transport and replace the actual inline transport. Keep your own client code. See [payload layouts](layout.md).
 
@@ -57,7 +56,7 @@ robio resize --players 16
 robio preflight
 ```
 
-Use 2 to 128 total seats. Resize keeps the generated FPS layout in sync with the worker and browser. It preserves gameplay edits. For custom scenarios or wire layouts, supply matching assertions with `--scenario FILE` as shown below. If you still use the standard layout and 30 Hz clock, `--reset-scenario` can restore the supplied fixture instead. Both options back up a modified scenario. Adapt the assertions to the new roster and your rules before trusting the results. Start a fresh room and issue new invitations after resizing. Benchmark large matches on the target hardware.
+Use 2 to 128 total seats. Resize keeps the generated FPS layout in sync with the worker and browser. It preserves gameplay edits. For custom scenarios or wire layouts, supply matching assertions with `--scenario FILE` as shown below. If you still use the standard layout and clock, `--reset-scenario` can restore the supplied fixture instead. Both options back up a modified scenario. Adapt the assertions to the new roster and your rules before trusting the results. Start a fresh room and issue new invitations after resizing. Benchmark large matches on the target hardware.
 
 ### Keep a custom game resizable
 
@@ -91,13 +90,13 @@ For a browser-only guest on another network, use a reachable host, matching DNS 
 
 ## Robio Cloud private preview
 
-The free [Cloud dashboard](https://cloud.robio.io/) is invitation-only. Friends join from a browser without accounts. Local games and LAN invitations work without an account. Run these commands in a trusted project. Check `robio deploy --help` first. Use Robio 0.1.8 or later for the commands below.
+The free [Cloud dashboard](https://cloud.robio.io/) is invitation-only. Friends join from a browser without accounts. Local games and LAN invitations work without an account. Run these commands in a trusted project. Check `robio deploy --help` first. Use Robio 0.1.9 or later for the commands below.
 
 ```sh
 robio deploy --check
 ```
 
-This packages and checks the server and browser files locally. It creates a local signing identity on first use. The preview supports Python game.py with protocol 2, contract checks, 2–16 seats, up to 60 Hz and 36 MiB per deployment. Larger games can still run locally. Each developer gets three releases, two active rooms, ten total room hours and 1 GiB of counted traffic. Ten rooms are shared across the preview. There are no paid overages.
+This packages and checks the server and browser files locally. It creates a local signing identity on first use. The preview supports compiled Robio WASM and Python game.py with protocol 2, contract checks, 2–16 seats, up to 60 Hz and 36 MiB per deployment. Larger games can still run locally. Each developer gets three releases, two active rooms, ten total room hours and 1 GiB of counted traffic. Ten rooms are shared across the preview. There are no paid overages.
 
 **Publish only with permission** from the game directory.
 
@@ -123,4 +122,4 @@ For your own web host, add `--server-only` and serve just the resulting `externa
 
 The portable bundle contains a `hosting.json` manifest with `target` set to `portable`. With the explicit `--out` and origins above, the command runs the packaged game scenario and writes files locally. It does not create a URL, upload, provision or charge. An operator must approve the build, configure the room and deploy the static files. The generated transport uses the selected WSS room. Custom clients must implement that connection themselves. Use a private invitation from the running room to play. Keep the signing key, game worker, invitations and credentials off the web host.
 
-Robio 0.1.8 packages assets and uploads games in Rust. HTTPS uses the operating system’s trusted certificates. If publication fails during certificate verification, check your system clock, trust store and any custom `SSL_CERT_FILE` or `SSL_CERT_DIR` settings. Python is required to run the preview game worker. Install esbuild on PATH for automatic script and style minification. Use `--no-optimize` to preserve source assets while still binding the generated client to the room. Declare public resources in `assets` and use plain relative paths like `assets/arena.png`. The hosted route rejects query strings.
+Robio packages assets and uploads games in Rust. HTTPS uses the operating system’s trusted certificates. If publication fails during certificate verification, check your system clock, trust store and any custom `SSL_CERT_FILE` or `SSL_CERT_DIR` settings. Install esbuild on PATH for automatic script and style minification. Use `--no-optimize` to preserve source assets while still binding the generated client to the room. Declare public resources in `assets` and use plain relative paths like `assets/arena.png`. The hosted route rejects query strings.

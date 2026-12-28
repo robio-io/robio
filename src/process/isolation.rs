@@ -156,9 +156,12 @@ fn platform(args: &mut Vec<String>, dir: &Path, program: &Path, local: Option<&s
 (allow file-write-data (literal "/dev/null"))
 "#,
     );
+    // Only the resolved built-in worker may use the running CLI outside
+    // the system interpreter paths. EXEC is still an exact sandbox literal.
     if local.is_none() {
         ensure!(
-            exec.starts_with("/usr/bin")
+            (cfg!(feature = "wasm") && exec == env::current_exe()?.canonicalize()?)
+                || exec.starts_with("/usr/bin")
                 || exec.starts_with("/bin")
                 || exec.starts_with("/usr/local/bin")
                 || exec.starts_with("/opt/homebrew/Cellar")
@@ -242,7 +245,8 @@ fn linux(args: &mut Vec<String>, dir: &Path, program: &Path, local: Option<&str>
     } else {
         let name = text(program)?;
         ensure!(
-            program.starts_with("/usr/bin")
+            (cfg!(feature = "wasm") && program == env::current_exe()?.canonicalize()?)
+                || program.starts_with("/usr/bin")
                 || program.starts_with("/usr/local/bin")
                 || program.starts_with("/bin"),
             "use a system interpreter or include a native executable in the project"

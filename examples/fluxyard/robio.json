@@ -1,0 +1,131 @@
+{
+  "checkpoint": {
+    "files": [
+      "game.py"
+    ],
+    "intervalTicks": 900
+  },
+  "command": [
+    "python3",
+    "game.py",
+    "--fill",
+    "--players",
+    "12"
+  ],
+  "layout": {
+    "finishWhen": {
+      "field": "result",
+      "notEquals": 0
+    },
+    "input": {
+      "fields": [
+        {
+          "max": 127,
+          "name": "buttons",
+          "type": "u8"
+        },
+        {
+          "name": "life",
+          "type": "u16"
+        }
+      ]
+    },
+    "view": {
+      "fields": [
+        {
+          "count": 120,
+          "name": "players",
+          "perSeat": 10,
+          "type": "u8"
+        },
+        {
+          "count": 12,
+          "name": "lives",
+          "perSeat": 1,
+          "type": "u16"
+        },
+        {
+          "name": "mode",
+          "type": "u8"
+        },
+        {
+          "name": "result",
+          "type": "u8"
+        },
+        {
+          "name": "remaining",
+          "type": "u16"
+        },
+        {
+          "name": "blueScore",
+          "type": "u16"
+        },
+        {
+          "name": "goldScore",
+          "type": "u16"
+        },
+        {
+          "name": "blueX",
+          "type": "u16"
+        },
+        {
+          "name": "blueY",
+          "type": "u16"
+        },
+        {
+          "name": "blueCarrier",
+          "type": "u8"
+        },
+        {
+          "name": "goldX",
+          "type": "u16"
+        },
+        {
+          "name": "goldY",
+          "type": "u16"
+        },
+        {
+          "name": "goldCarrier",
+          "type": "u8"
+        },
+        {
+          "name": "cart",
+          "type": "u16"
+        },
+        {
+          "name": "cartState",
+          "type": "u8"
+        },
+        {
+          "name": "shots",
+          "type": "u16"
+        },
+        {
+          "name": "hits",
+          "type": "u16"
+        },
+        {
+          "name": "contested",
+          "type": "u16"
+        },
+        {
+          "name": "pickups",
+          "type": "u16"
+        },
+        {
+          "name": "drops",
+          "type": "u16"
+        },
+        {
+          "name": "returns",
+          "type": "u16"
+        }
+      ]
+    }
+  },
+  "protocol": 2,
+  "requireContract": true,
+  "ruleset": "fps",
+  "seats": 12,
+  "tickHz": 30
+}

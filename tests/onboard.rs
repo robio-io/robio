@@ -1064,7 +1064,7 @@ fn beta_report_excludes_paths_and_raw_diagnostics() {
 fn new_game_capacity_preserves_code_and_protects_user_scenarios() {
     let tmp = Temp::new("capacity");
     let root = &tmp.0;
-    let created = run(root, &["new", "arena"], true);
+    let created = run(root, &["new", "arena", "--template", "fps-python"], true);
     assert_eq!(created["stage"], "starter");
     assert_eq!(created["seats"], 12);
     let dir = root.join("arena");
@@ -1157,8 +1157,30 @@ fn play_and_start_reject_unintended_projects_and_interfaces() {
 fn custom_game_roster_fields_and_new_assertions_scale_together() {
     let tmp = Temp::new("dynamic");
     let root = &tmp.0;
-    run(root, &["new", "custom", "--players", "12"], true);
-    run(root, &["new", "reference", "--players", "6"], true);
+    run(
+        root,
+        &[
+            "new",
+            "custom",
+            "--template",
+            "fps-python",
+            "--players",
+            "12",
+        ],
+        true,
+    );
+    run(
+        root,
+        &[
+            "new",
+            "reference",
+            "--template",
+            "fps-python",
+            "--players",
+            "6",
+        ],
+        true,
+    );
     let dir = root.join("custom");
     let spec = dir.join("robio.json");
     let mut m: Value = serde_json::from_slice(&fs::read(&spec).unwrap()).unwrap();

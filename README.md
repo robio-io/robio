@@ -10,7 +10,7 @@ Robio is an **authoritative multiplayer game server and CLI** for real-time and 
 
 ## Start a game
 
-Use macOS or Linux on ARM64 or x64. Linux requires glibc 2.35 or later. On Windows, run these commands inside a compatible WSL distribution. Install Python 3.9+ for the browser games. Use the [standalone download](https://www.robio.io/#downloads) or, with Node.js 20+, install [@robioio/robio](https://www.npmjs.com/package/@robioio/robio) from npm.
+Use macOS or Linux on ARM64 or x64. Linux requires glibc 2.35 or later. On Windows, run these commands inside a compatible WSL distribution. The default FPS runs offline with the CLI. Python-based examples still need Python 3.9+. Use the [standalone download](https://www.robio.io/#downloads) or, with Node.js 20+, install [@robioio/robio](https://www.npmjs.com/package/@robioio/robio) from npm.
 
 ```sh
 npm install -g @robioio/robio
@@ -20,7 +20,9 @@ cd arena
 robio play
 ```
 
-This starts a game as soon as you join. Bots fill empty slots. Stop with Ctrl-C and use `robio resize --players 8` to change capacity. Run `robio play --lan --copy` to copy a private invitation. On the same private network a friend runs `robio join --open` and pastes the code. For a custom game, ask your coding agent to start at [the guide index](https://www.robio.io/llms.txt) or read `robio docs new-game`.
+The default FPS runs at 60 Hz. Edit `game.rs` for gameplay and `client.html` for controls and rendering. After changing Rust, run `robio wasm-build`. The first rebuild downloads a verified compiler into a private cache. Run `robio test --wire`, `robio preflight` and `robio deploy --check` before publishing. Use `--template fps-python` for the older Python starter.
+
+The game starts as soon as you join. Bots fill empty slots. Stop with Ctrl-C and use `robio resize --players 8` to change capacity. Run `robio play --lan --copy` to copy a private invitation. On the same private network a friend runs `robio join --open` and pastes the code. For a custom game, ask your coding agent to start at [the guide index](https://www.robio.io/llms.txt) or read `robio docs new-game`.
 
 For offline help run `robio docs first-match`, `robio docs agent` or `robio docs troubleshooting`.
 

@@ -222,3 +222,27 @@ def step(tick,commands,timing):
             > 0
     );
 }
+
+#[test]
+fn paced_acknowledgements_keep_the_same_trajectory() {
+    let p = Project::new("clock", 2, 60);
+    let fast = p.load(&["--ticks", "12"], true);
+    let paced = p.load(&["--ticks", "12", "--paced"], true);
+    assert_eq!(fast["trajectoryHash"], paced["trajectoryHash"]);
+    assert!(fast["performance"]["wallAckMs"].is_null());
+    assert!(paced["performance"]["wallSeconds"].as_f64().unwrap() >= 0.199);
+    assert!(paced["performance"]["wallAckMs"]["p95"].as_f64().unwrap() > 0.);
+    for phase in ["wakeLate", "receive", "exchange", "publish"] {
+        assert!(paced["performance"]["phasesUs"][phase]["max"].is_number());
+    }
+    let missed: u64 = ["receive", "exchange", "publish"]
+        .iter()
+        .map(|p| {
+            paced["performance"]["largestPhaseOnMiss"][p]
+                .as_u64()
+                .unwrap()
+        })
+        .sum();
+    assert_eq!(paced["performance"]["overBudgetTicks"], missed);
+    assert_eq!(paced["performance"]["ackMs"]["count"], 24);
+}

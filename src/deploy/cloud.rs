@@ -19,28 +19,30 @@ struct Api<'a> {
     agent: ureq::Agent,
 }
 
+pub(crate) fn native_tls() -> Result<TlsConfig> {
+    // Use the operating system's trust store. SSL_CERT_FILE also supports
+    // operators testing their own endpoint with an explicit private CA.
+    let roots = rustls_native_certs::load_native_certs();
+    ensure!(
+        !roots.certs.is_empty(),
+        "No trusted certificates available. Check system certificates and SSL_CERT_FILE."
+    );
+    let tls = TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+        .root_certs(RootCerts::from(
+            roots
+                .certs
+                .iter()
+                .map(|c| Certificate::from_der(c).to_owned()),
+        ))
+        .build();
+    Ok(tls)
+}
+
 impl<'a> Api<'a> {
     fn new(origin: &'a str) -> Result<Self> {
-        // Use the operating system's trust store. SSL_CERT_FILE also supports
-        // operators testing their own endpoint with an explicit private CA.
-        let roots = rustls_native_certs::load_native_certs();
-        ensure!(
-            !roots.certs.is_empty(),
-            "No trusted certificates available. Check system certificates and SSL_CERT_FILE."
-        );
-        let tls = TlsConfig::builder()
-            .unversioned_rustls_crypto_provider(
-                rustls::crypto::aws_lc_rs::default_provider().into(),
-            )
-            .root_certs(RootCerts::from(
-                roots
-                    .certs
-                    .iter()
-                    .map(|c| Certificate::from_der(c).to_owned()),
-            ))
-            .build();
         let agent = ureq::Agent::config_builder()
-            .tls_config(tls)
+            .tls_config(native_tls()?)
             .https_only(true)
             .proxy(None)
             .max_redirects(0)
@@ -85,7 +87,8 @@ impl<'a> Api<'a> {
 
 fn allowed(name: &str) -> bool {
     if let Some(path) = name.strip_prefix("server/") {
-        return matches!(path, "robio-release.json" | "ROBIO-EXAMPLES-LICENSE.txt")
+        return (cfg!(feature = "wasm") && path == "game.wasm")
+            || matches!(path, "robio-release.json" | "ROBIO-EXAMPLES-LICENSE.txt")
             || (release::valid(path).is_ok()
                 && (path.ends_with(".py") || path.ends_with(".json")));
     }

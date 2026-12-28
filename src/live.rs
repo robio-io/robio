@@ -1056,7 +1056,7 @@ pub fn serve(
         let now = Instant::now();
         deadline = metrics.schedule(deadline, now, period);
         if deadline > now {
-            thread::sleep(deadline - now);
+            crate::pacing::wait_until(deadline);
         }
     }
     if let Some(local) = local {

@@ -10,6 +10,8 @@ use std::{
 
 mod cloud;
 mod optimize;
+#[cfg(feature = "wasm")]
+pub(crate) use cloud::native_tls;
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -106,14 +108,21 @@ impl Options {
                 (1..=60).contains(&project.tick_hz),
                 "Cloud preview supports up to 60 Hz. Adjust tickHz and gameplay timing before deploying."
             );
+            let wasm = cfg!(feature = "wasm") && project.command[0] == "robio:wasm";
+            let python = project
+                .command
+                .starts_with(&["python3".into(), "game.py".into()]);
             ensure!(
-                project.protocol == 2
-                    && project.require_contract
-                    && project
-                        .command
-                        .starts_with(&["python3".into(), "game.py".into()]),
-                "Cloud preview requires python3 game.py, protocol 2 and requireContract enabled. Use robio play for local testing."
+                project.protocol == 2 && project.require_contract && (python || wasm),
+                "Cloud preview requires a Robio WASM worker or python3 game.py, protocol 2 and requireContract enabled. Use robio play for local testing."
             );
+            if wasm {
+                ensure!(
+                    self.include.is_empty(),
+                    "WASM preview packages only the compiled worker"
+                );
+                project::load(root)?;
+            }
             ensure!(
                 self.server_only == self.site.is_some() && self.server_only == self.out.is_some(),
                 "hosted Cloud chooses its own origins. For external hosting supply --server-only --site ORIGIN --out NEW_DIR"

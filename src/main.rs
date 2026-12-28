@@ -12,6 +12,7 @@ mod layout;
 mod live;
 mod net;
 mod onboard;
+mod pacing;
 mod preflight;
 mod process;
 mod project;
@@ -20,7 +21,17 @@ mod replay;
 mod simulation;
 mod sync;
 mod timeline;
+#[cfg(feature = "wasm")]
+mod wasm;
 mod wire;
+
+fn new_template(name: &str) -> Result<String, String> {
+    #[cfg(feature = "wasm")]
+    if matches!(name, "fluxyard" | "fps-python") {
+        return Ok(name.into());
+    }
+    lab::example(name)
+}
 
 use clap::{Parser, Subcommand};
 use std::{io::Write, process::ExitCode};
@@ -147,12 +158,38 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    #[cfg(feature = "wasm")]
+    /// Recompile a trusted local Fluxyard game.rs with Robio's managed compiler.
+    WasmBuild {
+        #[arg(default_value = ".")]
+        directory: std::path::PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    #[cfg(feature = "wasm")]
+    #[command(name = "__wasm", hide = true)]
+    Wasm {
+        #[arg(long, value_parser=clap::value_parser!(u8).range(2..=128))]
+        players: u8,
+        #[arg(long)]
+        fill: bool,
+    },
     /// Create a new multiplayer game, its browser client, tests and agent guide.
     New {
         directory: std::path::PathBuf,
         /// Choose fps, cards, duel, heroes, royale or a game from robio lab --list.
-        #[arg(long,default_value="fps",value_parser=lab::example)]
+        #[cfg_attr(
+            feature = "wasm",
+            arg(
+                help = "Choose fps (60 Hz WASM, alias fluxyard), fps-python, cards, duel, heroes, royale or a lab game"
+            )
+        )]
+        #[arg(long,default_value="fps",value_parser=new_template)]
         template: String,
+        #[cfg(feature = "wasm")]
+        /// FPS simulation rate, default 60. Cloud supports up to 60 Hz.
+        #[arg(long,value_parser=clap::value_parser!(u8).range(30..=128))]
+        hz: Option<u8>,
         /// Maximum FPS seats across both teams (2–128, default 12). Bots fill empty seats.
         #[arg(long,alias="max-players",value_parser=clap::value_parser!(u8).range(2..=128))]
         players: Option<u8>,
@@ -262,6 +299,9 @@ enum Command {
     Load {
         #[arg(default_value = ".")]
         directory: std::path::PathBuf,
+        /// Pace ticks in real time and measure wall-clock WebSocket acknowledgements.
+        #[arg(long)]
+        paced: bool,
         /// Repeated schedule of inputs. Use test for exact expected views.
         #[arg(long, default_value = "scenario.json")]
         scenario: std::path::PathBuf,
@@ -654,13 +694,35 @@ fn main() -> ExitCode {
             json,
             "integrate_failed",
         ),
+        #[cfg(feature = "wasm")]
+        Command::WasmBuild { directory, json } => {
+            output(wasm::build(&directory), json, "wasm_build_failed")
+        }
+        #[cfg(feature = "wasm")]
+        Command::Wasm { players, fill } => wasm::run(players, fill),
         Command::New {
+            #[cfg(feature = "wasm")]
+            hz,
             directory,
             template,
             players,
             json,
         } => {
-            let result = create::new_game(&directory, canonical(&template), players);
+            let standard = || create::new_game(&directory, canonical(&template), players);
+            #[cfg(feature = "wasm")]
+            let result = if matches!(template.as_str(), "fps" | "fluxyard") {
+                wasm::new_game(&directory, players.unwrap_or(12), hz.unwrap_or(60))
+            } else if hz.is_some() {
+                Err(anyhow::anyhow!(
+                    "--hz requires the WASM fps or fluxyard template"
+                ))
+            } else if template == "fps-python" {
+                create::new_game(&directory, "fps", players)
+            } else {
+                standard()
+            };
+            #[cfg(not(feature = "wasm"))]
+            let result = standard();
             if !json && let Ok(info) = &result {
                 let dir = format!(
                     "'{}'",
@@ -673,7 +735,10 @@ fn main() -> ExitCode {
                 println!(
                     "See AGENTS.md for the rules, browser client and tests.\n  cd -- {dir}\n  robio play\n  robio preflight"
                 );
-                if template == "fps" {
+                if let Some(hz) = info.get("tickHz") {
+                    println!("Rust/WASM · {hz} Hz. After editing game.rs, run robio wasm-build.");
+                }
+                if matches!(template.as_str(), "fps" | "fps-python" | "fluxyard") {
                     println!(
                         "Play immediately with bots. Change capacity between rooms with robio resize --players N."
                     );
@@ -801,6 +866,7 @@ fn main() -> ExitCode {
             "scenario_failed",
         ),
         Command::Load {
+            paced,
             directory,
             scenario,
             ticks,
@@ -815,6 +881,7 @@ fn main() -> ExitCode {
                 network,
                 budgets,
                 false,
+                paced,
             ),
             json,
             "load_failed",

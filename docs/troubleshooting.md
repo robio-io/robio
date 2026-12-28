@@ -19,7 +19,7 @@ On Windows use WSL, including its own Linux Node installation. On Linux check `g
 
 ## A starter fails to launch
 
-Check `python3 --version` from the terminal running Robio. The starters need Python 3.9 or newer. Check your installation separately with `robio simulate --example duel --seed 42 --json`. If the target directory exists, use a new name or run `robio check` on the existing project. Preserve your changes.
+For the default FPS, run `robio check` and rebuild with `robio wasm-build` after changing game.rs. The first rebuild needs HTTPS access to static.rust-lang.org. For Python projects, check `python3 --version` for Python 3.9 or newer. Check your installation separately with `robio simulate --example duel --seed 42 --json`. If the target directory exists, use a new name or run `robio check` on the existing project. Preserve your changes.
 
 ## The second device cannot join
 

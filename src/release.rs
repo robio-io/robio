@@ -302,8 +302,19 @@ pub(crate) fn server_source(
     let mut names = selected(root, include, &[])?;
     names.remove("client.html");
     names.remove("robio.json");
-    copy_worker_files(root, out, &names)?;
     let mut raw: Value = serde_json::from_slice(&read_entry(root, "robio.json", &mut 0)?.1)?;
+    #[cfg(feature = "wasm")]
+    if raw["command"][0] == "robio:wasm" {
+        names.remove("game.py");
+        names.insert("game.wasm".into());
+    }
+    copy_worker_files(root, out, &names)?;
+    #[cfg(feature = "wasm")]
+    if raw["command"][0] == "robio:wasm" {
+        // Old prototype projects may still have the execute bit from rustc.
+        // Normalize the staging copy before signing, never the developer file.
+        fs::set_permissions(out.join("game.wasm"), fs::Permissions::from_mode(0o400))?;
+    }
     raw.as_object_mut()
         .context("invalid game manifest")?
         .remove("assets");
@@ -419,7 +430,18 @@ pub(crate) fn export(
 ) -> Result<Value> {
     let p = project::load(root)?;
     crate::assets::Client::load(root, &p)?;
+    let raw: Value =
+        serde_json::from_slice(&project::read_bounded(&root.join("robio.json"), 16384)?)?;
+    let command = raw["command"][0].as_str().context("invalid executable")?;
     let names = selected(root, include, &p.assets)?;
+    #[cfg(feature = "wasm")]
+    let names = if command == "robio:wasm" {
+        let mut names = names;
+        names.insert("game.wasm".to_owned());
+        names
+    } else {
+        names
+    };
     for name in &p.worker_files {
         ensure!(
             names.contains(name),
@@ -434,9 +456,6 @@ pub(crate) fn export(
             );
         }
     }
-    let raw: Value =
-        serde_json::from_slice(&project::read_bounded(&root.join("robio.json"), 16384)?)?;
-    let command = raw["command"][0].as_str().context("invalid executable")?;
     ensure!(
         !Path::new(command).is_absolute(),
         "use a portable command or include a local executable"

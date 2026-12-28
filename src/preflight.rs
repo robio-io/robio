@@ -302,7 +302,8 @@ impl Report {
                     ..Default::default()
                 },
             );
-            let load = live::scrimmage::load(&build, scenario, None, network, budgets, true)?;
+            let load =
+                live::scrimmage::load(&build, scenario, None, network, budgets, true, false)?;
             self.results["load"] = json!({"inputTicks":load["inputTicks"],"network":load["network"],
                 "traffic":load["traffic"],"performance":load["performance"],"workerUsage":load["workerUsage"],
                 "assertions":load["assertions"],"violations":load["violations"]});

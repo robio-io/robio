@@ -15,6 +15,7 @@ use tungstenite::Message;
 struct Probe {
     submitted: u32,
     inflight: VecDeque<u32>,
+    sent: VecDeque<Instant>,
     frames: VecDeque<(u32, u32, blake3::Hash)>,
 }
 
@@ -64,6 +65,7 @@ pub fn load(
     network: Options,
     budgets: Budgets,
     restricted: bool,
+    paced: bool,
 ) -> Result<Value> {
     let Budgets {
         max_p95_us: max_us,
@@ -110,7 +112,15 @@ pub fn load(
     let mut samples = u32::from(initial.is_some());
     let mut missed = u32::from(initial.is_none());
     let mut last = initial;
+    let mut wall_ack = Vec::new();
+    let mut phases: [Vec<f64>; 4] = std::array::from_fn(|_| Vec::with_capacity(limit as usize));
+    let mut widest = [0u32; 4];
     let start = Instant::now();
+    let wait_until = |ticks: f64| {
+        let deadline = start + std::time::Duration::from_secs_f64(ticks / f64::from(hz));
+        crate::pacing::wait_until(deadline);
+        deadline
+    };
     let mut peak = 0;
     let mut down = vec![0; hz as usize];
     loop {
@@ -125,6 +135,10 @@ pub fn load(
         } else {
             &[]
         };
+        if paced {
+            // Sweep send phase across the tick, using identical phases for repeated runs.
+            wait_until(f64::from(tick) + f64::from((tick * 37) % 101) / 101.);
+        }
         for ((client, probe), data) in fixture.clients.iter_mut().zip(&mut probes).zip(inputs) {
             if data.is_empty() {
                 continue;
@@ -136,8 +150,16 @@ pub fn load(
             msg.extend(probe.submitted.to_le_bytes());
             msg.extend(data);
             client.traffic.input(msg.len());
+            if paced {
+                probe.sent.push_back(Instant::now());
+            }
             client.ws.send(Message::binary(msg))?;
         }
+        let deadline = if paced {
+            wait_until(f64::from(tick + 1))
+        } else {
+            start
+        };
         let work = Instant::now();
         for (id, s) in seats.iter_mut().enumerate() {
             if inputs.get(id).is_some_and(|v| !v.is_empty()) {
@@ -149,10 +171,35 @@ pub fn load(
             s.advance(tick);
         }
         tick += 1;
-        game.commit(tick, &mut seats)
+        let read = Instant::now();
+        game.encode(tick, &seats);
+        game.exchange()
             .with_context(|| format!("load tick {tick}"))?;
+        let simulated = Instant::now();
+        game.publish(tick, &mut seats, false);
+        let sent = Instant::now();
         if active {
-            fixture.steps.push(work.elapsed().as_secs_f64() * 1e6);
+            let step = (sent - work).as_secs_f64() * 1e6;
+            fixture.steps.push(step);
+            let costs = [
+                if paced {
+                    work.saturating_duration_since(deadline).as_secs_f64() * 1e6
+                } else {
+                    0.
+                },
+                (read - work).as_secs_f64() * 1e6,
+                (simulated - read).as_secs_f64() * 1e6,
+                (sent - simulated).as_secs_f64() * 1e6,
+            ];
+            for (samples, v) in phases.iter_mut().zip(costs) {
+                samples.push(v);
+            }
+            if step > 1e6 / f64::from(hz) {
+                let largest = (1..4)
+                    .max_by(|&i, &j| costs[i].total_cmp(&costs[j]))
+                    .unwrap();
+                widest[largest] += 1;
+            }
         }
         let mut complete = tick >= limit;
         let mut bytes = 0;
@@ -179,6 +226,17 @@ pub fn load(
                     c.id
                 );
                 for _ in c.ack..ack {
+                    if paced {
+                        wall_ack.push(
+                            probe
+                                .sent
+                                .pop_front()
+                                .context("missing send time")?
+                                .elapsed()
+                                .as_secs_f64()
+                                * 1e3,
+                        );
+                    }
                     let when = probe.inflight.pop_front().context("unexpected ACK")?;
                     *hist.get_mut((tick - when) as usize).context("late ACK")? += 1;
                 }
@@ -206,6 +264,9 @@ pub fn load(
             break;
         }
     }
+    let elapsed = start.elapsed().as_secs_f64();
+    let measured = (!wall_ack.is_empty()).then(|| distribution(&mut wall_ack, 1.));
+    let [wake, receive, exchange, publish] = phases.each_mut().map(|v| distribution(v, 1.));
     let seconds = tick as f64 / f64::from(hz);
     let mut traffic = Traffic::default();
     let mut players = Vec::new();
@@ -245,8 +306,10 @@ pub fn load(
         "network":network.report(p.tick_hz),"idleSnapshots":p.layout.idle,"traffic":rates,"clients":players,
         "workerUsage":{"samples":samples,"missedSamples":missed,"sampledMaxResidentBytes":peak_rss,
         "cpuMicros":cpu,"residentBytes":last.map(|s| s.resident_bytes)},
-        "performance":{"simulatedSeconds":seconds,"wallSeconds":start.elapsed().as_secs_f64(),
+        "performance":{"simulatedSeconds":seconds,"wallSeconds":elapsed,"paced":paced,"wallAckMs":measured,
             "peakOneSecondDownKbps":(tick>=hz).then_some(peak as f64*0.008),
+            "phasesUs":{"wakeLate":wake,"receive":receive,"exchange":exchange,"publish":publish},
+            "largestPhaseOnMiss":{"receive":widest[1],"exchange":widest[2],"publish":widest[3]},
             "stepUs":perf,"ackMs":latency(&hist,hz),"budgetUs":budget,"overBudgetTicks":misses},
         "trajectoryHash":digest.finalize().to_string(),
         "assertions":{"allInputsAcknowledged":true,"allDeliveredViewsVerified":true,

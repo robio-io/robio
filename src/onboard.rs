@@ -150,7 +150,7 @@ pub fn doctor(root: &Path) -> Result<Value> {
             }
         }
     } else {
-        if python.is_none() {
+        if !cfg!(feature = "wasm") && python.is_none() {
             issues.push("Install Python 3.9+ for the bundled examples.".to_string());
         }
         None

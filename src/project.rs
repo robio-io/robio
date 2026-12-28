@@ -114,6 +114,9 @@ pub fn royale_rules(seed: u64) -> String {
 
 pub fn init(root: &Path, example: &str) -> Result<Value> {
     if example == "fps" {
+        #[cfg(feature = "wasm")]
+        return crate::wasm::new_game(root, 12, 60);
+        #[cfg(not(feature = "wasm"))]
         return crate::create::fps(root, 12);
     }
     let (rules, client, scenario, sync, protocol, hz) = match example {
@@ -392,6 +395,11 @@ pub fn load(root: &Path) -> Result<Project> {
     let mut p = manifest(root)?;
     if let Some(config) = &p.checkpoint {
         crate::release::checkpoint_digest(root, &config.files)?;
+    }
+    #[cfg(feature = "wasm")]
+    if p.command[0] == "robio:wasm" {
+        crate::wasm::resolve(root, &mut p)?;
+        return Ok(p);
     }
     let isolate = p.isolated();
     let first = p.command.first_mut().context("command[0] is required")?;

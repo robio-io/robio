@@ -25,7 +25,7 @@ paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "README.m
          "assets/robio-icon.svg", "assets/robio-logo.svg", "assets/network-showcase.gif", "assets/heroes.gif", "assets/cards.gif",
          "assets/royale.gif", "assets/capture-the-flag.gif", "assets/airlock.gif", "assets/corridor.gif",
          "npm/robio.mjs", "npm/targets.json", ".github/workflows/npm-release.yml"]
-for pattern in ["src/**/*.rs", "tests/*.rs", "tests/*.py", "tests/*.mjs", "docs/*.md", "docs/*.json", "examples/**/*.rs", "examples/**/*.py",
+for pattern in ["src/**/*.rs", "tests/*.rs", "tests/*.py", "tests/*.mjs", "docs/*.md", "docs/*.json", "examples/fluxyard/game.wasm", "examples/**/*.rs", "examples/**/*.py",
                 "examples/**/*.js", "examples/**/*.html", "examples/**/*.css", "examples/**/*.json", "notices/*.md"]:
     paths.extend(str(p) for p in Path(".").glob(pattern))
 for path in paths:
@@ -58,6 +58,13 @@ for pkg in sorted(packages, key=lambda p: p["id"]):
         notices = [parent / "LICENSE-MIT", parent / "LICENSE-APACHE"]
     if not notices and pkg["name"] in ("objc2", "objc2-encode", "dispatch2", "block2"):
         notices = [Path("notices/objc2.md")]
+    # The Wasmi and wasmparser workspace crates omit their shared license
+    # files from crates.io. Both offer Apache-2.0 as a standalone option.
+    if not notices and label in {
+        "wasmi-2.0.6", "wasmi_core-2.0.6", "wasmi_ir-2.0.6",
+        "wasmi_collections-2.0.6", "wasmparser-0.228.0",
+    } and "Apache-2.0" in pkg["license"]:
+        notices = [Path("notices/wasm-Apache-2.0.md")]
     if not notices:
         raise RuntimeError(f"Missing notices for {label}")
     if pkg["name"] == "aws-lc-sys":
