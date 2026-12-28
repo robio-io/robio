@@ -115,7 +115,7 @@ pub fn royale_rules(seed: u64) -> String {
 pub fn init(root: &Path, example: &str) -> Result<Value> {
     if example == "fps" {
         #[cfg(feature = "wasm")]
-        return crate::wasm::new_game(root, 12, 60);
+        return crate::wasm::init(root);
         #[cfg(not(feature = "wasm"))]
         return crate::create::fps(root, 12);
     }

@@ -138,5 +138,22 @@ fn offline_default_fps_and_cloud_check() {
         );
     }
     assert_eq!(run(&["deploy", "arena", "--check"])["uploaded"], false);
+    let nested = run(&["init", "missing/child", "--example", "fps"]);
+    assert_eq!(nested["tickHz"], 60);
+    assert!(root.0.join("missing/child/game.wasm").is_file());
+    let existing = root.0.join("occupied");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("game.rs"), "keep").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_robio"))
+        .current_dir(&root.0)
+        .args(["init", "occupied", "--example", "fps", "--json"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(
+        fs::read_to_string(existing.join("game.rs")).unwrap(),
+        "keep"
+    );
+    assert_eq!(fs::read_dir(existing).unwrap().count(), 1);
     assert_eq!(run(&["new", "fast", "--hz", "128"])["tickHz"], 128);
 }

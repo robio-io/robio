@@ -105,9 +105,44 @@ pub fn opening(n: u8, hz: u8) -> Value {
     json!([{"tick":1,"inputs":[[16,1,0],[16,1,0]],"expectAll":view}])
 }
 
+/// Like the other init examples, accept an existing project directory and
+/// create missing parents. Validate the entire example before adding files.
+pub fn init(dest: &Path) -> Result<Value> {
+    fs::create_dir_all(dest)?;
+    let stage = release::Stage::create(&dest.join(".robio-fps"))?;
+    let mut report = write_game(stage.path(), dest, 12, 60)?;
+    let mut files = fs::read_dir(stage.path())?
+        .map(|file| Ok(file?.file_name()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    files.sort();
+    for name in &files {
+        let path = dest.join(name);
+        ensure!(
+            matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+            "{} already exists",
+            path.display()
+        );
+    }
+    for name in &files {
+        release::exclusive_move(&stage.path().join(name), &dest.join(name))?;
+    }
+    report["files"] = json!(
+        files
+            .iter()
+            .map(|n| n.to_string_lossy())
+            .collect::<Vec<_>>()
+    );
+    Ok(report)
+}
+
 pub fn new_game(dest: &Path, n: u8, hz: u8) -> Result<Value> {
     let stage = release::Stage::create(dest)?;
-    let root = stage.path();
+    let report = write_game(stage.path(), dest, n, hz)?;
+    stage.finish(dest)?;
+    Ok(report)
+}
+
+fn write_game(root: &Path, dest: &Path, n: u8, hz: u8) -> Result<Value> {
     let mut spec: Value = serde_json::from_str(include_str!("../examples/fluxyard/robio.json"))?;
     spec["command"] = json!(["robio:wasm", "--fill", "--players", n.to_string()]);
     spec["checkpoint"]["files"] = json!(["game.wasm"]);
@@ -148,7 +183,6 @@ pub fn new_game(dest: &Path, n: u8, hz: u8) -> Result<Value> {
     fs::write(root.join("game.wasm"), module)?;
     let p = project::load(root)?;
     crate::assets::Client::load(root, &p)?;
-    stage.finish(dest)?;
     Ok(
         json!({"ok":true,"example":"fluxyard","directory":dest,"seats":n,"tickHz":hz,"contractId":id,
         "stage":"starter","workerBytes":module.len(),"next":["robio","play",dest]}),
