@@ -19,6 +19,7 @@ on:
       - 'notices/**'
       - 'npm/**'
       - 'scripts/*.py'
+      - 'scripts/check_chrome.sh'
       - 'assets/**'
       - 'CONTRIBUTING.md'
       - 'tests/npm_package.py'
@@ -57,6 +58,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check cold Chrome startup with a disposable profile
+        run: bash scripts/check_chrome.sh
       - name: Require the Rust model, live replay, mutation and conformance checks
         run: |
           cargo fetch --locked

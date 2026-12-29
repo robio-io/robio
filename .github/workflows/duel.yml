@@ -35,6 +35,8 @@ jobs:
           fi
           cargo test --offline --locked --bin robio linux_isolated_python -- --ignored --nocapture
       - run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Check cold Chrome startup with a disposable profile
+        run: bash scripts/check_chrome.sh
       - run: cargo test --offline --locked
       - name: Enforce FPS browser controls on original and broken clients
         run: |

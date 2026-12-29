@@ -296,6 +296,9 @@ fn launch<'a>(root: &Path, id: &'a str, touch: bool) -> Result<Driver<'a>> {
     // certificate overrides or access to the player's normal browser profile.
     let _browser = Temporary(
         Command::new("/bin/sh")
+            // Linux Chrome packages use shell launchers that invoke readlink,
+            // dirname and cat. Never search the game's PATH for those tools.
+            .env("PATH", "/usr/bin:/bin")
             .args([
                 "-c",
                 r#"exec "$@" 3<&0 4>&1 </dev/null >/dev/null"#,

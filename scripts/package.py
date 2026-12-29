@@ -31,6 +31,7 @@ files = {"robio": (target / host if cross else target) / "release/robio"}
 paths = ["formal/reference.rs", "formal/check.rs", "formal/worker.rs", "formal/mutations.rs", "formal/seat-v1.txt",
          "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "README.md",
          "CONTRIBUTING.md", "scripts/package.py", "scripts/package_npm.py", "scripts/room_health.py", "examples/LICENSE",
+         "scripts/check_chrome.sh",
          "assets/robio-icon.svg", "assets/robio-logo.svg", "assets/network-showcase.gif", "assets/heroes.gif", "assets/cards.gif",
          "assets/royale.gif", "assets/capture-the-flag.gif", "assets/airlock.gif", "assets/corridor.gif",
          "npm/robio.mjs", "npm/targets.json", ".github/workflows/npm-release.yml"]
