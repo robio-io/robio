@@ -163,11 +163,20 @@ def main():
 
             install(version)
             assert run(robio, "--version", cli=True).stdout.strip() == f"robio {version}"
-            run(robio, "new", "arena", "--template", "fps", "--players", "12")
+            doctor = json.loads(run(robio, "doctor", "--json", cli=True).stdout)
+            assert doctor["version"] == version and doctor["capabilities"]["nativeProtocol"] == 2
+            assert doctor["capabilities"]["validationPolicy"] == "robio-e2e-v2"
+            run(robio, "new", "arena", cli=True)
+            guide = json.loads(run(robio, "docs", "new-game", "--json", cli=True).stdout)["text"]
+            assert (root / "arena/AGENTS.md").read_text() == guide
+            assert guide == (prefix / "lib/node_modules" / name / "docs/new-game.md").read_text()
+            assert json.loads((root / "arena/robio.json").read_bytes())["seats"] == 12
             run(robio, "resize", "arena", "--players", "8")
             spec = json.loads((root / "arena/robio.json").read_bytes())
             assert spec["tickHz"] == 60 and spec["command"][0] == "robio:wasm"
-            assert json.loads(run(robio, "test", "arena", "--wire", "--json").stdout)["checks"] == 8
+            wire = json.loads(run(robio, "test", "arena", "--wire", "--json").stdout)
+            assert spec["seats"] == wire["wire"]["participants"] == 8
+            assert wire["checks"] == 48 and wire["wire"]["allPrivateViewsVerified"]
             if sys.platform == "linux":
                 # npm bundled with Node 20.0.0 cannot detect glibc. Check
                 # that the launcher still rejects missing or older glibc.

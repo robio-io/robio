@@ -106,6 +106,10 @@ pub fn prepare(root: &Path, p: &Project) -> Result<Plan> {
     let executable = program.canonicalize()?;
     let mut files = BTreeSet::new();
     files.extend(p.worker_files.iter().cloned());
+    if p.wasm_abi == 2 {
+        // The trusted adapter revalidates bot commands against this exact contract.
+        files.insert("robio.json".into());
+    }
     // Generated in-memory simulations use -c, without an on-disk game.
     if Path::new(&p.command[0]).is_absolute()
         && let Some(cache) = &p.checkpoint

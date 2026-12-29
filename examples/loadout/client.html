@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loadout · Robio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:6vh 6vw;max-width:1080px;background:#10181e;color:#f5f2e8;font:16px system-ui}
+header,footer{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:clamp(2rem,7vw,5rem);margin:0;letter-spacing:-.06em}
+#status{color:#7ce9c5}#rack{font:bold 1.2rem monospace;margin:2rem 0}
+#range{display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));gap:7px;padding:20px 0}
+.player{display:grid;text-align:center;align-content:end;gap:.5rem;height:112px;background:#192830;border-bottom:3px solid #355365;padding:9px 0;font:12px monospace;color:#b4c5ce}
+.player b{display:block;width:24px;height:28px;margin:auto;background:currentColor;border-radius:8px 8px 2px 2px}
+.player[data-control="0"] b{opacity:.1}.player[data-control="2"] b{color:#fa9969}.player.me{border-color:currentColor;color:#7ce9c5}
+button{font:inherit;flex:auto;color:inherit;padding:1rem;background:#223944;border:none;border-radius:6px;cursor:pointer;touch-action:manipulation}
+button:active,button:hover{background:#355365}
+</style>
+<header><h1>Loadout</h1><span id="status">Connecting…</span></header>
+<div id="range"></div>
+<div id="rack">Waiting for inventory</div>
+<footer>
+<button data-code="KeyE">E · Rifle</button><button data-code="KeyQ">Q · Blaster</button>
+<button data-code="KeyF">F · Fire</button><button data-code="Space">Space · Jump</button>
+</footer>
+<p>Mint marks your seat. Orange marks a bot. Only you see your ammo.</p>
+<script>
+const protocol = 2
+const range = document.querySelector("#range")
+const rack = document.querySelector("#rack")
+const controls = {KeyE:[0,1],KeyQ:[0,2],KeyF:[1],Space:[2]}
+function draw(view) {
+  const count = (view.length-4)/2
+  if (view[0] !== seat || !Number.isInteger(count)) throw Error("Wrong private view")
+  if (range.children.length !== count) {
+    range.replaceChildren()
+    for (let i=0;i<count;i++) {
+      const tile=document.createElement("div")
+      tile.className="player"+(seat===i?" me":"")
+      tile.append(document.createElement("b"), document.createTextNode("P"+(i+1)))
+      range.append(tile)
+    }
+  }
+  for (let i=0;i<count;i++) {
+    const tile=range.children[i]
+    const phase=view[4+i]/Math.floor(settings.hz/2)
+    tile.firstChild.style.transform="translateY("+(-160*phase*(1-phase))+"px)"
+    tile.dataset.control=view[4+count+i]
+  }
+  rack.textContent=(view[1]===1?"RIFLE":"BLASTER")+"   /   "+view[view[1]+1]+" rounds"
+}
+addEventListener("keydown",e=>{if(!e.repeat && controls[e.code]) {e.preventDefault();send(controls[e.code])}})
+addEventListener("keyup",e=>{if(controls[e.code]) send([0])})
+for(const button of document.querySelectorAll("button")) button.onclick=()=>{send(controls[button.dataset.code]);send([0])}
+</script>
+<!-- robio:transport -->
+</html>

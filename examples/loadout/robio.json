@@ -1,0 +1,34 @@
+{
+  "protocol": 2,
+  "wasmAbi": 2,
+  "ruleset": "loadout-1",
+  "seats": 12,
+  "tickHz": 60,
+  "command": ["robio:wasm", "--fill", "--players", "12"],
+  "workerFiles": ["game.wasm"],
+  "checkpoint": {"intervalTicks": 300, "files": ["game.wasm"]},
+  "presence": true,
+  "requireContract": true,
+  "bindings": [
+    {"code": "KeyQ", "press": [0, 2], "release": [0]},
+    {"code": "KeyF", "press": [1], "release": [0]},
+    {"code": "Space", "press": [2], "release": [0]},
+    {"code": "KeyE", "press": [0, 1], "release": [0]}
+  ],
+  "layout": {
+    "input": {
+      "fields": [{"name": "buttons", "type": "u8", "max": 3}],
+      "repeat": [{"name": "weapon", "type": "u8", "min": 1, "max": 2}],
+      "maxRows": 1
+    },
+    "view": {
+      "fields": [
+        {"name": "owner", "type": "u8", "max": 127},
+        {"name": "weapon", "type": "u8", "min": 1, "max": 2},
+        {"name": "ammo", "type": "u8", "count": 2},
+        {"name": "jump", "type": "u8", "perSeat": 1, "count": 12},
+        {"name": "control", "type": "u8", "max": 2, "perSeat": 1, "count": 12}
+      ]
+    }
+  }
+}

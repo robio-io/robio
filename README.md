@@ -6,7 +6,7 @@ Robio is an **authoritative multiplayer game server and CLI** for real-time and 
 
 ![Three live Robio showcases. Prediction responds to a turn before the server replies at 400 ms round-trip latency. Server rewind confirms a shot after the target moves. A card player closes the tab and resumes the same seat with the original bid.](assets/network-showcase.gif)
 
-[Create a game](docs/new-game.md) · [First match](https://www.robio.io/docs/#first-match) · [Agent recipe](https://www.robio.io/docs/#agent) · [Search documentation](https://www.robio.io/docs/) · [Get help](https://github.com/robio-io/robio/issues/new/choose)
+[Create a game](docs/new-game.md) · [Changes in 0.2.0](docs/release-0.2.0.md) · [First match](https://www.robio.io/docs/#first-match) · [Agent recipe](https://www.robio.io/docs/#agent) · [Search documentation](https://www.robio.io/docs/) · [Get help](https://github.com/robio-io/robio/issues/new/choose)
 
 ## Start a game
 
@@ -15,14 +15,15 @@ Use macOS or Linux on ARM64 or x64. Linux requires glibc 2.35 or later. On Windo
 ```sh
 npm install -g @robioio/robio
 robio --version
+robio doctor --json
 robio new arena --template fps --players 12
 cd arena
 robio play
 ```
 
-The default FPS runs at 60 Hz. Edit `game.rs` for gameplay and `client.html` for controls and rendering. After changing Rust, run `robio wasm-build`. The first rebuild downloads a verified compiler into a private cache. Run `robio test --wire`, `robio preflight` and `robio deploy --check` before publishing. Use `--template fps-python` for the older Python starter.
+The default FPS runs at 60 Hz. Edit `game.rs` for gameplay and `client.html` for controls and rendering. After changing Rust, run `robio wasm-build`. The first rebuild downloads a verified compiler into a private cache. Run `robio test --wire`, `robio preflight`, `robio validate --json` and `robio deploy --check` before publishing. Browser validation needs Chrome or Chromium. Require a successful validation with `verified: true`. Use `--template fps-python` for the older Python starter.
 
-The game starts as soon as you join. Bots fill empty slots. Stop with Ctrl-C and use `robio resize --players 8` to change capacity. Run `robio play --lan --copy` to copy a private invitation. On the same private network a friend runs `robio join --open` and pastes the code. For a custom game, ask your coding agent to start at [the guide index](https://www.robio.io/llms.txt) or read `robio docs new-game`.
+The game starts as soon as you join. Bots fill empty slots. Stop with Ctrl-C and use `robio resize --players 8` to change capacity. With Robio 0.2.0, run `robio play --lan` and select **Invite friends**. Friends open the link or scan the QR code in their browser. Use trusted Wi-Fi only. [Direct LAN play](docs/live.md#browser-only-lan-play) works offline and is unencrypted. For the encrypted Robio relay use `--lan --pinned`. For a custom game, ask your coding agent to start at [the guide index](https://www.robio.io/llms.txt) or read `robio docs new-game`.
 
 For offline help run `robio docs first-match`, `robio docs agent` or `robio docs troubleshooting`.
 
@@ -54,7 +55,7 @@ Robio gives each match one authoritative timeline. The game process decides move
 
 - **Build entirely locally.** Development, playtests, and release signing run on a local machine. `robio preflight` checks the staged build over WebSockets and exercises a local TLS restart and replay. `robio publish` exports a signed game directory.
 - **Deploy to any compatible host.** The same release can run on a physical server, VM, or cloud provider with the Robio runtime and the game's dependencies. `robio verify` checks the files and signature, and `robio host` serves the match.
-- **Robio Cloud private preview.** Invited developers can [sign in to Robio](https://cloud.robio.io/) with their email. Run `robio deploy --check` to check a game locally, then `robio deploy` to [approve publication in your browser](docs/new-game.md#robio-cloud-private-preview). Friends can join with a private link. Local play and self-hosting work without an account.
+- **Robio Cloud private preview.** Your first sign-in with an invited email creates your account. On the updated dashboard you can [request access](https://cloud.robio.io/#access) first. Run `robio deploy --check` to check a game locally, then `robio deploy` to [approve publication in your browser](docs/new-game.md#robio-cloud-private-preview). Friends can join with a private link. Local play and self-hosting work without an account.
 
 ## Networking
 
@@ -70,7 +71,7 @@ A Robio project declares the worker command, seat count, and tick rate in `robio
 
 `robio inspect` finds likely engine files without running project code. `robio integrate` adds editable rules, a reference client, and protocol docs alongside an existing project. `robio docs` serves the offline protocol reference. Structured `--json` output supports automation.
 
-[Architecture study guide](docs/study-guide.md) · [Integration guide](docs/integration.md) · [Live protocol](docs/live.md) · [Release checks](docs/validation.md) · [Self-hosting](docs/self-host.md)
+[Architecture study guide](docs/study-guide.md) · [Integration guide](docs/integration.md) · [Live protocol](docs/live.md) · [Native crossplay](docs/native.md) · [Release checks](docs/validation.md) · [Self-hosting](docs/self-host.md)
 
 ## Examples
 

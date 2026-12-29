@@ -123,7 +123,7 @@ fn decode(input: &[u8]) -> Result<(Invitation, CertificateDer<'static>, [u8; 16]
 }
 
 pub(super) fn read(route: Route) -> Result<(Remote, [u8; 16])> {
-    let bytes = read_line()?;
+    let bytes = read_line("a trusted invitation code")?;
     let (seat, cert, id) = decode(&bytes).map_err(|_| {
         anyhow::anyhow!("invalid or incomplete invitation. Paste one robio1_ code from the host")
     })?;
@@ -140,7 +140,7 @@ impl Drop for RestoreEcho {
 
 // Keep seat secrets out of argv, shell history, error messages and terminal echo.
 // Poll so a signal restores the terminal even while waiting for a line.
-fn read_line() -> Result<Vec<u8>> {
+pub(crate) fn read_line(kind: &str) -> Result<Vec<u8>> {
     let mut input = io::stdin().lock();
     let _echo = if input.is_terminal() {
         let old = termios::tcgetattr(&input)?;
@@ -150,7 +150,7 @@ fn read_line() -> Result<Vec<u8>> {
             .remove(LocalFlags::ECHO | LocalFlags::ECHONL);
         termios::tcsetattr(&input, SetArg::TCSANOW, &hidden)?;
         let guard = RestoreEcho(old);
-        eprint!("Paste a trusted invitation code and press Enter (hidden) ");
+        eprint!("Paste {kind} and press Enter (hidden) ");
         Some(guard)
     } else {
         None
@@ -173,10 +173,7 @@ fn read_line() -> Result<Vec<u8>> {
         ensure!(used < bytes.len(), "invitation too long");
     }
     let line = bytes[..used].trim_ascii();
-    ensure!(
-        !line.is_empty(),
-        "paste a code from robio invite --code or pass a private seat file"
-    );
+    ensure!(!line.is_empty(), "paste {kind}");
     Ok(line.to_vec())
 }
 

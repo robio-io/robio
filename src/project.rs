@@ -13,6 +13,8 @@ use std::{
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Project {
     pub protocol: u8,
+    #[serde(default = "legacy_abi")]
+    pub wasm_abi: u8,
     pub seats: u8,
     pub tick_hz: u8,
     pub command: Vec<String>,
@@ -26,6 +28,10 @@ pub struct Project {
     pub require_contract: bool,
     #[serde(default)]
     pub assets: Vec<String>,
+    #[serde(default)]
+    pub bindings: Vec<crate::conformance::Binding>,
+    #[serde(default)]
+    pub validation: Option<crate::validation::Spec>,
     #[serde(default, deserialize_with = "checkpoint_config")]
     pub checkpoint: Option<Checkpoint>,
     #[serde(default)]
@@ -57,6 +63,10 @@ impl Contract {
     }
 }
 
+fn legacy_abi() -> u8 {
+    1
+}
+
 impl Project {
     pub fn isolated(&self) -> bool {
         self.isolate || crate::process::isolation::required()
@@ -65,7 +75,11 @@ impl Project {
     /// Layout compilation has resolved omitted counts, offsets and ranges.
     pub fn contract(&self) -> Contract {
         let mut hash = blake3::Hasher::new();
-        hash.update(b"robio-contract-v1\0");
+        if self.wasm_abi == 2 {
+            hash.update(b"robio-contract-wasm-v2\0");
+        } else {
+            hash.update(b"robio-contract-v1\0");
+        }
         serde_json::to_writer(
             &mut hash,
             &(
@@ -388,6 +402,41 @@ pub fn manifest(root: &Path) -> Result<Project> {
     );
     ensure!((1..=128).contains(&p.seats), "seats must be 1..128");
     ensure!(p.tick_hz <= 128, "tickHz must be 0..128");
+    ensure!(
+        p.wasm_abi == 1 || (p.wasm_abi == 2 && p.command[0] == "robio:wasm"),
+        "wasmAbi 2 requires robio:wasm"
+    );
+    // Check the actual worker selector, never an editable ruleset or client marker.
+    if p.command[0] == "robio:wasm" {
+        ensure!(
+            cfg!(feature = "wasm"),
+            "FPS001: this CLI lacks WASM support"
+        );
+        ensure!(
+            p.protocol == 2 && p.seats >= 2 && p.tick_hz >= 30,
+            "FPS001: WASM requires protocol 2, at least two seats and 30–128 Hz"
+        );
+        #[cfg(feature = "wasm")]
+        crate::wasm::validate(&p)?;
+        if p.wasm_abi == 2 {
+            ensure!(
+                p.require_contract
+                    && p.presence
+                    && p.layout.input.is_some()
+                    && p.layout.view.is_some(),
+                "P002: WASM ABI 2 requires checked joins, presence and input and view layouts"
+            );
+        } else {
+            ensure!(
+                p.layout
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.has_fixed_width(3)),
+                "FPS001: robio:wasm requires exactly 3 fixed input bytes (buttons and little-endian u16 life). Restore layout.input or migrate the worker to wasmAbi 2"
+            );
+        }
+    }
+    crate::conformance::bindings(&p)?;
     Ok(p)
 }
 
@@ -451,6 +500,6 @@ pub fn check(root: &Path) -> Result<Value> {
 pub fn docs() -> Result<Value> {
     Ok(
         json!({"ok":true,"protocol":2,"protocols":[1,2],"manifestSchema":serde_json::from_str::<Value>(include_str!("../docs/robio.schema.json"))?,
-        "validation":include_str!("../docs/validation.md"),"layout":include_str!("../docs/layout.md"),"catalog":include_str!("../docs/catalog.md"),"selfHost":include_str!("../docs/self-host.md"),"integration":include_str!("../docs/integration.md"),"live":include_str!("../docs/live.md"),"simulator":include_str!("../docs/protocol.md")}),
+        "native":include_str!("../docs/native.md"),"conformance":include_str!("../docs/conformance.md"),"validation":include_str!("../docs/validation.md"),"layout":include_str!("../docs/layout.md"),"catalog":include_str!("../docs/catalog.md"),"selfHost":include_str!("../docs/self-host.md"),"integration":include_str!("../docs/integration.md"),"live":include_str!("../docs/live.md"),"simulator":include_str!("../docs/protocol.md")}),
     )
 }

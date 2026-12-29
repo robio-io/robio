@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Optional fixed-width binary contracts. Compile once on project load.
 //! Validation performs no allocation and never constructs JSON on a game tick.
+pub(crate) mod generate;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -137,6 +138,73 @@ pub struct Record {
     row_bytes: usize,
 }
 impl Record {
+    pub(crate) fn field_bytes<'a>(&self, name: &str, view: &'a [u8]) -> Result<&'a [u8]> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .context("unknown fixed view field")?;
+        view.get(f.offset..f.offset + f.kind.width() * usize::from(f.count))
+            .context("short private field")
+    }
+    pub(crate) fn scalar(&self, name: &str, view: &[u8]) -> Result<i64> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name && f.count == 1)
+            .context("expected a scalar view field")?;
+        Ok(f.kind.read(self.field_bytes(name, view)?))
+    }
+    pub(crate) fn fps_view(&self) -> bool {
+        self.fields
+            .iter()
+            .take(4)
+            .map(|f| f.name.as_str())
+            .eq(["players", "lives", "mode", "result"])
+    }
+    pub(crate) fn loadout(&self) -> bool {
+        self.fields
+            .iter()
+            .map(|f| f.name.as_str())
+            .take(5)
+            .eq(["owner", "weapon", "ammo", "jump", "control"])
+    }
+    /// Produce a valid boundary input without consulting a game scenario.
+    pub(crate) fn sample(&self, alternate: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        let rows = if alternate {
+            self.repeat.as_slice()
+        } else {
+            &[]
+        };
+        for field in self.fields.iter().chain(rows) {
+            let (min, max) = (field.min.unwrap(), field.max.unwrap());
+            let zero = 0i64.clamp(min, max);
+            let value = if !alternate {
+                zero
+            } else if zero < max {
+                zero + 1
+            } else {
+                (zero - 1).max(min)
+            };
+            for _ in 0..field.count {
+                out.extend(&value.to_le_bytes()[..field.kind.width()]);
+            }
+        }
+        out
+    }
+
+    pub(crate) fn fps_input(&self) -> bool {
+        self.has_fixed_width(3)
+            && matches!(&self.fields[..], [buttons, life]
+            if buttons.name == "buttons" && life.name == "life" &&
+            matches!(buttons.kind,Kind::U8) && matches!(life.kind,Kind::U16))
+    }
+
+    pub(crate) fn has_fixed_width(&self, bytes: usize) -> bool {
+        self.fixed_bytes == bytes && self.row_bytes == 0
+    }
+
     fn compile(&mut self, limit: usize) -> Result<()> {
         self.fixed_bytes = compile(&mut self.fields, limit)?;
         self.row_bytes = compile(&mut self.repeat, limit)?;

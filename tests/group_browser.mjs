@@ -106,10 +106,10 @@ async function host(){
   }
   return {ready,url:raw,stop}
 }
-function browser(index,pin){
+function browser(index,pin,lanAddress){
   const proc=launch(chrome,["--headless","--user-data-dir="+join(cwd,"browser"+index),
     "--disable-background-networking","--disable-extensions","--no-first-run","--disable-sync",
-    "--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    "--no-proxy-server","--host-resolver-rules=MAP localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"+(lanAddress?", EXCLUDE "+lanAddress:""),
     ...(pin?["--ignore-certificate-errors-spki-list="+pin]:[]),"--remote-debugging-pipe","about:blank"],
     ["ignore","ignore","ignore","pipe","pipe"])
   let buffer="",id=0
@@ -159,7 +159,7 @@ function browser(index,pin){
     }while(Date.now()<deadline)
     throw Error("Chrome profile "+index+" did not open its initial window")
   }
-  async function open(url,interrupt=false){
+  async function open(url,interrupt=false,touch=false){
     started??=waitForWindow()
     await started
     const {targetId}=await send("Target.createTarget",{url:"about:blank"})
@@ -187,6 +187,10 @@ function browser(index,pin){
     const close=()=>send("Target.closeTarget",{targetId})
     const reload=()=>call("Page.reload",{ignoreCache:true})
     await call("Page.enable")
+    if(touch){
+      await call("Emulation.setDeviceMetricsOverride",{width:412,height:915,deviceScaleFactor:1,mobile:true})
+      await call("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:5})
+    }
     if(interrupt)await call("Page.addScriptToEvaluateOnNewDocument",{source:`
       // Drop just the first assignment and first Welcome, then reload.
       // The client has to use its committed proof and exact join attempt.
@@ -207,7 +211,7 @@ function browser(index,pin){
       }`})
     const navigation=await call("Page.navigate",{url})
     assert.ok(!navigation.errorText,navigation.errorText)
-    return {evaluate,wait,text,online,close,reload}
+    return {call,evaluate,wait,text,online,close,reload}
   }
   return {open,async close(){
     const end=once(proc,"exit")
@@ -372,12 +376,73 @@ async function royalePlay(){
     idleTimeouts:after.idleTimeouts,resumed:true,rematch:true,replayVerified:true}))
 }
 
+async function browserLan(){
+  run("new","arena","--players","2")
+  const real=process.argv.includes("--private-interface")
+  const job=launch(binary,["play","arena","--lan",...(real?[]:["--bind","127.0.0.1"]),"--json"],["ignore","pipe","ignore"])
+  const room=JSON.parse((await timed(once(createInterface({input:job.stdout}),"line"),"LAN ready"))[0])
+  assert.equal(room.event,"ready",room.message)
+  const url=room.lanClient
+  assert.ok(url.startsWith("http://"+room.lanAddress+"/#lan="))
+  assert.equal(room.lanEncrypted,false)
+  assert.ok(url===run("invite",room.stateDirectory,"--drop-in").client)
+  assert.ok(!url.includes(room.client.split("#")[1]))
+  const status=()=>run("room","status",room.stateDirectory)
+  const a=browser(0), b=browser(1,null,new URL(url).hostname)
+  const host=await a.open(room.client)
+  await host.wait("ready && seat===0","host reserved")
+  await host.evaluate("document.querySelector('#robio-invite').click()")
+  await host.wait("document.querySelector('#robio-sharing').open","QR dialog")
+  assert.ok(await host.evaluate("document.querySelector('#robio-sharing input').value")===url)
+  assert.ok(await host.evaluate("document.querySelector('#robio-sharing canvas').width>190"))
+  await host.evaluate("document.querySelector('#robio-sharing').close()")
+  const incomplete=await b.open(url.split("#")[0])
+  await incomplete.wait('document.querySelector("h1")?.textContent==="Check your invitation"',"missing fragment")
+  await incomplete.close()
+  // A stale or mistyped secret cannot consume a seat. Closing the socket
+  // before assignment exercises the same UI as a blocked WebSocket.
+  const bad=await b.open(url.replace(/#lan=(.)/,(_,x)=>"#lan="+(x==="0"?"1":"0")))
+  await bad.wait('document.querySelector("h1")?.textContent==="Cannot join this room" && !document.querySelector("button").hidden',"failed reservation")
+  await bad.close()
+  run("room","pause-drop-in",room.stateDirectory)
+  const paused=await b.open(url)
+  await paused.wait('document.querySelector("h1")?.textContent==="New players paused"',"paused")
+  await paused.close()
+  assert.equal(status().matchRequests,0)
+  run("room","resume-drop-in",room.stateDirectory)
+  const guest=await b.open(url,true,true)
+  await guest.wait("ready && seat===1","checked touch guest after lost assignment and welcome")
+  assert.ok(await guest.evaluate('location.hash==="" && location.pathname==="/game" && !localStorage.length'))
+  if(real)assert.ok(await guest.evaluate("!isSecureContext && !crypto.subtle"))
+  assert.equal(status().matchRequests,1)
+  const full=await b.open(url)
+  await full.wait('document.querySelector("h1")?.textContent==="Room full"',"full room")
+  await full.close()
+  await guest.call("Page.bringToFront")
+  const fire=await guest.evaluate('document.getElementById("trigger").getBoundingClientRect().toJSON()')
+  await guest.call("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:fire.x+fire.width/2,y:fire.y+fire.height/2}]})
+  await guest.wait("ready && local.confirmed.cd>0","touch fire")
+  await guest.call("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]})
+  await host.wait("local.confirmed.hp<100","authoritative hit on host")
+  const ack=status().seats[1].ack
+  await guest.reload()
+  await guest.wait("ready && seat===1 && confirmed>"+ack,"guest reloaded")
+  const resumed=status()
+  assert.ok(resumed.seats[1].resumes>=1 && resumed.seats[1].recoveredWelcomes>=1)
+  assert.equal(resumed.matchRequests,1)
+  await Promise.all([a.close(),b.close()])
+  const exited=once(job,"exit")
+  job.kill("SIGINT")
+  await timed(exited,"LAN stop")
+  assert.ok(!existsSync(room.stateDirectory))
+  console.log("Direct LAN browser, QR, guest limits, recovery, touch controls and cleanup passed")
+}
 async function newGamePlay(){
   const generated=run("new","arena","--template","fps","--players","12")
   assert.equal(generated.seats,12)
   run("resize","arena","--players","8")
   const bind=process.argv.includes("--private-interface")?[]:["--bind","127.0.0.1"]
-  const proc=launch(binary,["play","arena","--lan",...bind,"--json"],["ignore","pipe","ignore"])
+  const proc=launch(binary,["play","arena","--lan","--pinned",...bind,"--json"],["ignore","pipe","ignore"])
   async function ready(job){
     const line=await timed(once(createInterface({input:job.stdout}),"line"),"waiting for room")
     const info=JSON.parse(line[0])
@@ -400,7 +465,7 @@ async function newGamePlay(){
   const [host,friend]=await Promise.all([profiles[0].open(room.client),profiles[1].open(player.client)])
   for(const [i,page] of [host,friend].entries()){
     await page.wait('ready && seat==='+i+' && element("mode").textContent.startsWith("4 vs 4")',"resized FPS")
-    assert.ok(await page.evaluate('element("personal").textContent.includes("'+(i?"Gold":"Blue")+'")'))
+    assert.ok(await page.evaluate('element("personal").textContent.includes("'+(i?"Ember":"Ion")+'")'))
   }
   const sequence=await friend.evaluate('keys.add("KeyW");keys.add("Space");sequence')
   await friend.wait("confirmed>"+(sequence+2),"guest actions acknowledged")
@@ -739,6 +804,7 @@ try {
   if(custom)await integrationPlay(custom)
   else if(process.argv.includes("--royale"))await royalePlay()
   else if(process.argv.includes("--catalog")) await catalogPlay()
+  else if(process.argv.includes("--lan")) await browserLan()
   else if(process.argv.includes("--new-game")) await newGamePlay()
   else if(process.argv.includes("--dev")) await devPlay()
   else await groupPlay()

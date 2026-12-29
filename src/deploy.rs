@@ -29,9 +29,15 @@ pub struct Options {
     /// Print the approval URL instead of opening a browser.
     #[arg(long)]
     no_open: bool,
+    /// Copy the private game link after a successful Cloud upload.
+    #[arg(long, conflicts_with_all = ["check", "room"])]
+    pub copy: bool,
     /// Build and check Cloud compatibility locally without contacting Robio.
     #[arg(long, conflicts_with = "room")]
     check: bool,
+    /// Publish only the managed room for native clients. No browser assets.
+    #[arg(long,conflicts_with_all=["site","room","server_only","out"])]
+    native: bool,
     /// Leave static hosting to the developer. Omit both origins for a native game.
     #[arg(long)]
     server_only: bool,
@@ -94,11 +100,17 @@ impl Options {
             self.out.is_none() && !self.server_only && self.site.is_none() && self.room.is_none();
         if self.cloud.is_some() || hosted || self.check {
             let directory = root.canonicalize()?;
-            let name = self
-                .cloud
-                .as_deref()
-                .or_else(|| directory.file_name()?.to_str())
-                .context("use --cloud PROJECT to name this game")?;
+            let inferred;
+            let name = if let Some(explicit) = &self.cloud {
+                explicit.as_str()
+            } else {
+                let folder = directory
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .context("use --cloud PROJECT to name this game")?;
+                inferred = cloud::project_name(folder)?;
+                &inferred
+            };
             let project = project::manifest(root)?;
             ensure!(
                 (2..=16).contains(&project.seats),
@@ -115,6 +127,10 @@ impl Options {
             ensure!(
                 project.protocol == 2 && project.require_contract && (python || wasm),
                 "Cloud preview requires a Robio WASM worker or python3 game.py, protocol 2 and requireContract enabled. Use robio play for local testing."
+            );
+            ensure!(
+                project.layout.input.is_some(),
+                "P004: Cloud requires layout.input for worker probes"
             );
             if wasm {
                 ensure!(
@@ -135,7 +151,7 @@ impl Options {
             return cloud::publish(self, root, endpoint, name, project.seats, project.tick_hz);
         }
         ensure!(
-            self.endpoint.is_none() && !self.no_open,
+            self.endpoint.is_none() && !self.no_open && !self.copy,
             "use --cloud PROJECT for Cloud deployment with staging options"
         );
         self.stage(
@@ -162,9 +178,11 @@ impl Options {
         let project = project::load(root)?;
         let mut report = json!({"format":1, "ok":true, "target":"portable", "uploaded":false,
             "billed":false, "site":site, "room":room,
-            "mode":if self.server_only {"server-only"} else {"hosted"},
+            "mode":if self.native {"native"} else if self.server_only {"server-only"} else {"hosted"},
             "assets":{}, "usage":{"storedBytes":0,"objects":0}});
-        if let (Some(site), Some(room)) = (site, room) {
+        if !self.native
+            && let (Some(site), Some(room)) = (site, room)
+        {
             authority(site)?;
             let host = authority(room)?;
             ensure!(site != room, "use separate browser and room origins");
@@ -200,6 +218,35 @@ impl Options {
         release::server_source(root, source.path(), &self.include, &project.assets)?;
         let server = dir.join("server");
         let build = release::publish(source.path(), Some(&server), &self.include)?;
+        report["verified"] = json!(false);
+        report["conformance"] = build["conformance"].clone();
+        let web = dir.join(if self.server_only {
+            "external"
+        } else {
+            "public"
+        });
+        let clients = if self.native {
+            Some(crate::validation::Clients::Native)
+        } else if let Some(room) = room {
+            let browser = Some((web.as_path(), room, project.assets.as_slice()));
+            report["conformance"] = crate::conformance::run(&server, browser)?;
+            (!self.server_only || self.cloud.is_some() || self.check)
+                .then_some(crate::validation::Clients::Browser(browser))
+        } else {
+            None
+        };
+        if let Some(clients) = clients {
+            let validation = crate::validation::signed(
+                &server,
+                clients,
+                if self.native { None } else { site },
+                build["developerId"].as_str().context("missing signer")?,
+                build["releaseId"].as_str().context("missing release")?,
+                None,
+            )?;
+            report["verified"] = validation["verified"].clone();
+            report["validation"] = validation;
+        }
         ensure!(
             build["contractId"] == project.contract().hex(),
             "server contract changed"

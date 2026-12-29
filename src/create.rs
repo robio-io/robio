@@ -110,14 +110,14 @@ pub fn new_game(root: &Path, template: &str, players: Option<u8>) -> Result<Valu
         project::init(dir, template)?
     };
     let project = project::load(dir).context(
-        "checking the generated worker. Run robio doctor and install Python 3.9+ for browser games",
+        "checking the generated worker. Run robio doctor and install Python 3.9+ if using a Python worker",
     )?;
     crate::assets::Client::load(dir, &project)?;
     fs::write(dir.join("AGENTS.md"), include_str!("../docs/new-game.md"))?;
     fs::write(
         dir.join("README.md"),
         format!(
-            "# My Robio game\n\nCreated from the {template} template. Run these commands in this directory.\n\n- Run `robio play` for a local game. Stop with Ctrl-C.\n- Run `robio play --lan` to invite a friend on a trusted private network. Follow the printed instructions.\n- Run `robio preflight` to verify the packaged game locally.\n- Run `robio deploy --check` for an offline Cloud check. Invited developers can run `robio deploy` and approve in the browser. Share the private game link, or use Invite friends in the game for this match.\n\nSee [the project guide](AGENTS.md) for editing and testing.\n"
+            "# My Robio game\n\nCreated from the {template} template. Run these commands in this directory.\n\n- Run `robio play` for a local game. Stop with Ctrl-C.\n- Run `robio play --lan` on trusted private Wi-Fi. Share the Friends link or QR. Guests only need a browser. LAN traffic is unencrypted.\n- Run `robio test --wire`, `robio preflight` and `robio validate --json`. Require a successful exit and `verified: true`. Browser validation needs Chrome or Chromium.\n- Run `robio deploy --check` for an offline Cloud check. Only with permission, run `robio deploy` to publish with an invited email. First sign-in creates the account. Without an invitation, request access on the updated Cloud dashboard. Check the destination and approve in the browser. Share the private game link, or use Invite friends in the game for this match.\n\nSee [the project guide](AGENTS.md) for editing and testing.\n"
         ),
     )?;
     info["files"]
@@ -143,7 +143,12 @@ pub fn resize(
         !root.join("robio-release.json").try_exists()?,
         "resize the source project and sign a new build"
     );
-    let names = ["robio.json", "client.html", "scenario.json"];
+    let old = project::manifest(root)?;
+    let names: &[&str] = if old.wasm_abi == 2 {
+        &["robio.json", "client.html", "scenario.json", "game.wasm"]
+    } else {
+        &["robio.json", "client.html", "scenario.json"]
+    };
     let mut original = Vec::new();
     for name in names {
         let path = root.join(name);
@@ -154,14 +159,21 @@ pub fn resize(
         original.push(project::read_bounded(&path, 8 * 1024 * 1024)?);
     }
     let mut manifest: Value = serde_json::from_slice(&original[0])?;
-    let old = project::manifest(root)?;
     let before = old.contract().hex();
-    ensure!(old.seats >= 2, "expected a multiplayer FPS project");
+    ensure!(old.seats >= 2, "expected a multiplayer project");
     let standard_rate = old.tick_hz == 30;
     #[cfg(feature = "wasm")]
     let standard_rate = standard_rate || old.command[0] == "robio:wasm";
-    let standard = manifest["layout"] == layout(old.seats)? && standard_rate;
+    let standard = old.wasm_abi == 1 && manifest["layout"] == layout(old.seats)? && standard_rate;
+    #[cfg(feature = "wasm")]
+    let standard = standard
+        || (old.wasm_abi == 2
+            && manifest["layout"] == crate::wasm::loadout::spec(old.seats, old.tick_hz)?["layout"]);
     let baseline = |seats| {
+        #[cfg(feature = "wasm")]
+        if old.wasm_abi == 2 {
+            return crate::wasm::loadout::scenario(seats, old.tick_hz);
+        }
         #[cfg(feature = "wasm")]
         if old.command[0] == "robio:wasm" {
             return crate::wasm::opening(seats, old.tick_hz);
@@ -176,16 +188,22 @@ pub fn resize(
         .command
         .iter()
         .position(|v| v == "--players")
-        .context("missing fps --players argument")?
+        .context("missing --players argument")?
         + 1;
     ensure!(
         old.command.get(index) == Some(&old.seats.to_string()),
-        "correct the fps worker capacity before resizing"
+        "correct the worker capacity before resizing"
     );
     if n == old.seats {
         return Ok(json!({"ok":true,"changed":false,"seats":n,"contractId":before}));
     }
-    let custom = serde_json::from_slice::<Value>(&original[2])? != baseline(old.seats);
+    let previous = serde_json::from_slice::<Value>(&original[2])?;
+    let custom = previous != baseline(old.seats);
+    #[cfg(feature = "wasm")]
+    let custom = custom
+        && !(old.wasm_abi == 1
+            && old.command[0] == "robio:wasm"
+            && crate::wasm::starter(&previous, old.seats, old.tick_hz));
     ensure!(
         !custom || reset_scenario || replacement.is_some(),
         "custom scenario detected. Supply --scenario FILE for the new capacity or --reset-scenario for the standard FPS fixture. Both back up your assertions."
@@ -209,7 +227,7 @@ pub fn resize(
         }
     }
     ensure!(
-        updated_fields > 0,
+        updated_fields > 0 || old.wasm_abi == 2,
         "declare perSeat for the FPS layout fields that scale with capacity"
     );
     manifest["seats"] = json!(n);
@@ -218,7 +236,7 @@ pub fn resize(
     let marker = format!("const robioContractId = \"{before}\" // robio:contract");
     ensure!(
         client.matches(&marker).count() == 1,
-        "expected one current fps browser contract marker. Review client.html before resizing."
+        "expected one current browser contract marker. Review client.html before resizing."
     );
     let fixture = if let Some(path) = replacement {
         let bytes = project::read_bounded(path, 1024 * 1024)?;
@@ -264,6 +282,28 @@ pub fn resize(
         let prev = stage.path().join(format!("{name}.prev"));
         fs::write(&prev, bytes)?;
         fs::set_permissions(&prev, root.join(name).metadata()?.permissions())?;
+    }
+    #[cfg(feature = "wasm")]
+    if old.wasm_abi == 2 {
+        // The generated worker has capacity-specific types. Stage its rebuild
+        // with the edited client and manifest so a compiler failure changes nothing.
+        ensure!(
+            root.join("game.rs").symlink_metadata()?.is_file(),
+            "expected a regular game.rs"
+        );
+        let source = project::read_bounded(&root.join("game.rs"), 1 << 20)?;
+        fs::write(stage.path().join("game.rs"), &source)?;
+        fs::write(stage.path().join("game.wasm.prev"), &original[3])?;
+        fs::set_permissions(
+            stage.path().join("game.wasm.prev"),
+            root.join("game.wasm").metadata()?.permissions(),
+        )?;
+        crate::wasm::build(stage.path())?;
+        project::load(stage.path())?;
+        ensure!(
+            project::read_bounded(&root.join("game.rs"), 1 << 20)? == source,
+            "game.rs changed during resize"
+        );
     }
     // Validate the generated contract without requiring copies of user assets.
     let mut browser = project::manifest(stage.path())?;

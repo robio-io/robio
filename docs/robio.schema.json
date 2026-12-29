@@ -11,6 +11,23 @@
   "additionalProperties": false,
   "allOf": [
     {
+      "if": {"required": ["wasmAbi"], "properties": {"wasmAbi": {"const": 2}}},
+      "then": {
+        "required": ["requireContract", "presence", "layout", "workerFiles", "checkpoint"],
+        "properties": {
+          "protocol": {"const": 2},
+          "seats": {"minimum": 2},
+          "tickHz": {"minimum": 30},
+          "command": {"prefixItems": [{"const": "robio:wasm"}]},
+          "requireContract": {"const": true},
+          "presence": {"const": true},
+          "workerFiles": {"const": ["game.wasm"]},
+          "checkpoint": {"properties": {"files": {"const": ["game.wasm"]}}},
+          "layout": {"required": ["input", "view"]}
+        }
+      }
+    },
+    {
       "if": {"required": ["layout"], "properties": {"layout": {"required": ["finishWhen"]}}},
       "then": {"properties": {"protocol": {"const": 2}}}
     },
@@ -38,6 +55,7 @@
     }
   },
   "properties": {
+    "wasmAbi": {"enum": [1, 2], "default": 1},
     "protocol": {
       "enum": [
         1,
@@ -73,6 +91,32 @@
       "type": "boolean",
       "default": false,
       "description": "Require OS isolation on every launch of the game worker."
+    },
+    "validation": {
+      "type": "object", "additionalProperties": false,
+      "description": "An opponent-visible scalar transition for both keyboard and touch. The engine owns all assertions.",
+      "required": ["action", "field", "before", "after", "outputId", "touchId", "privateFields"],
+      "properties": {
+        "action": {"type": "string", "pattern": "^(Key[A-Z]|Space|Enter|Arrow(Up|Down|Left|Right))$"},
+        "field": {"type":"string", "minLength":1},
+        "before": {"type":"integer"},
+        "after": {"type":"integer"},
+        "outputId": {"type":"string", "pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
+        "touchId": {"type":"string", "pattern":"^[A-Za-z][A-Za-z0-9_-]{0,63}$"},
+        "privateFields": {"type":"array", "maxItems":64, "items":{"type":"string", "minLength":1}}
+      }
+    },
+    "bindings": {
+      "type": "array", "maxItems": 8,
+      "description": "Checked keyboard actions. Each press and release is one full input payload. FPS requires forward and fire.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["code", "press", "release"],
+        "properties": {
+          "code": {"type": "string", "pattern": "^(Key[A-Z]|Space|Enter|Arrow(Up|Down|Left|Right))$"},
+          "press": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type":"integer","minimum":0,"maximum":255}},
+          "release": {"type": "array", "minItems": 1, "maxItems": 512, "items": {"type":"integer","minimum":0,"maximum":255}}
+        }
+      }
     },
     "workerFiles": {
       "type": "array", "maxItems": 128, "uniqueItems": true,

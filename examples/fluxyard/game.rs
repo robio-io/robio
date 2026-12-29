@@ -45,6 +45,7 @@ struct Player {
     respawn: i32,
     life: u16,
     last: i32,
+    last_human: i32,
     translation: u8,
 }
 impl Player {
@@ -68,6 +69,7 @@ impl Player {
             respawn: 0,
             life: 1,
             last: -4 * hz,
+            last_human: -4 * hz,
             translation: 0,
         }
     }
@@ -199,11 +201,18 @@ impl Arena {
                     life: p.life + 1,
                     score: p.score,
                     last: p.last,
+                    last_human: p.last_human,
                     translation: p.translation,
                     ..Player::spawn(i, n, hz)
                 };
             }
             let row = &self.exchange[7 * i..];
+            // The host marks a connected seat with no input as 1. Silence
+            // never hands a live player to a bot. Keep movement smoothing
+            // independent of the three-second leave grace period.
+            if row[0] != 0 {
+                p.last_human = tick;
+            }
             let keys = if row[0] == 3 {
                 p.last = tick;
                 let bits = if row[1] < 128 && u16::from_le_bytes([row[2], row[3]]) == p.life {
@@ -215,7 +224,7 @@ impl Arena {
                 bits
             } else if tick - p.last < ticks(1) {
                 p.translation
-            } else if self.fill && tick > ticks(45) && tick - p.last > 3 * hz {
+            } else if self.fill && tick > ticks(45) && tick - p.last_human > 3 * hz {
                 self.practice(i, tick)
             } else {
                 0

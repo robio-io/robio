@@ -3,6 +3,7 @@ mod assets;
 mod audit;
 mod client;
 mod combat;
+mod conformance;
 mod create;
 mod deploy;
 mod duel;
@@ -10,6 +11,8 @@ mod lab;
 mod latency;
 mod layout;
 mod live;
+mod native;
+mod native_player;
 mod net;
 mod onboard;
 mod pacing;
@@ -21,13 +24,14 @@ mod replay;
 mod simulation;
 mod sync;
 mod timeline;
+mod validation;
 #[cfg(feature = "wasm")]
 mod wasm;
 mod wire;
 
 fn new_template(name: &str) -> Result<String, String> {
     #[cfg(feature = "wasm")]
-    if matches!(name, "fluxyard" | "fps-python") {
+    if matches!(name, "fluxyard" | "fps-python" | "loadout") {
         return Ok(name.into());
     }
     lab::example(name)
@@ -149,6 +153,15 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Generate checked Rust and TypeScript codecs and wire vectors in a new directory.
+    Generate {
+        #[arg(default_value = ".")]
+        directory: std::path::PathBuf,
+        #[arg(long)]
+        out: std::path::PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// Export the current browser transport for this game's contract to a new file.
     Transport {
         #[arg(default_value = ".")]
@@ -158,8 +171,42 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Join a local, LAN or Cloud match from a native terminal. Paste the link on stdin.
+    Native(native_player::Options),
+    /// Validate a temporary signed game or an existing hosted bundle without uploading.
+    Validate {
+        #[arg(default_value = ".")]
+        directory: std::path::PathBuf,
+        /// Validate an existing hosted deployment directory with hosting.json.
+        #[arg(long, conflicts_with = "include")]
+        bundle: bool,
+        /// Check a server-only release with two native clients.
+        #[arg(long, conflicts_with = "bundle")]
+        native: bool,
+        #[arg(long)]
+        include: Vec<String>,
+        /// Optionally tighten the engine-owned p95 processing budget.
+        #[arg(long)]
+        max_p95_us: Option<u32>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run independent wire, recovery and browser control assertions.
+    Conformance {
+        #[arg(default_value = ".")]
+        directory: std::path::PathBuf,
+        /// Separately staged browser bundle containing index.html.
+        #[arg(long, requires = "room")]
+        web: Option<std::path::PathBuf>,
+        #[arg(long, requires = "web")]
+        room: Option<String>,
+        #[arg(long, requires = "web")]
+        asset: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
     #[cfg(feature = "wasm")]
-    /// Recompile a trusted local Fluxyard game.rs with Robio's managed compiler.
+    /// Recompile a trusted local game.rs with Robio's managed compiler.
     WasmBuild {
         #[arg(default_value = ".")]
         directory: std::path::PathBuf,
@@ -173,6 +220,10 @@ enum Command {
         players: u8,
         #[arg(long)]
         fill: bool,
+        #[arg(long)]
+        presence: bool,
+        #[arg(long)]
+        contract_v2: Option<String>,
     },
     /// Create a new multiplayer game, its browser client, tests and agent guide.
     New {
@@ -181,7 +232,7 @@ enum Command {
         #[cfg_attr(
             feature = "wasm",
             arg(
-                help = "Choose fps (60 Hz WASM, alias fluxyard), fps-python, cards, duel, heroes, royale or a lab game"
+                help = "Choose fps (60 Hz WASM, alias fluxyard), loadout (custom WASM, first build downloads compiler), fps-python, cards, duel, heroes, royale or a lab game"
             )
         )]
         #[arg(long,default_value="fps",value_parser=new_template)]
@@ -196,7 +247,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Change FPS capacity for the next room. Stop the local server first.
+    /// Change room capacity. ABI 2 rebuilds trusted game.rs. Stop local play first.
     Resize {
         #[arg(default_value = ".")]
         directory: std::path::PathBuf,
@@ -215,10 +266,13 @@ enum Command {
     Play {
         #[arg(default_value = ".")]
         directory: std::path::PathBuf,
-        /// Invite guests on your private network. No router changes.
+        /// Share an unencrypted browser link on trusted private Wi-Fi.
         #[arg(long)]
         lan: bool,
-        /// Copy the private group code to the system clipboard on startup.
+        /// Use encrypted, certificate-pinned Robio guests instead of a browser link.
+        #[arg(long, requires = "lan")]
+        pinned: bool,
+        /// Copy the browser link (or the group code with --pinned) to the clipboard.
         #[arg(long, requires = "lan", conflicts_with = "json")]
         copy: bool,
         /// Select a private IPv4 interface, or 127.0.0.1 for a guest rehearsal.
@@ -436,7 +490,7 @@ enum Command {
     },
     /// Read an offline guide. Protocol JSON also includes the schema and full reference.
     Docs {
-        #[arg(default_value="integration",value_parser=["new-game","protocol","integration","agent","first-match","troubleshooting","live","layout","self-host","catalog","simulator","schema","validation"])]
+        #[arg(default_value="integration",value_parser=["new-game","protocol","integration","agent","first-match","troubleshooting","live","layout","self-host","catalog","simulator","schema","validation","conformance","native"])]
         topic: String,
         #[arg(long)]
         json: bool,
@@ -584,8 +638,16 @@ fn main() -> ExitCode {
             {
                 if v["checked"] == true {
                     println!(
-                        "Ready for Cloud · {} seats · {} Hz · {} bytes. Nothing uploaded. Run robio deploy to publish.",
-                        v["seats"], v["hz"], v["bytes"]
+                        "Ready for Cloud · {} · {} seats · {} Hz · {} bytes. Nothing uploaded. Run robio deploy{} to publish.",
+                        v["project"].as_str().unwrap_or("Game"),
+                        v["seats"],
+                        v["hz"],
+                        v["bytes"],
+                        if v["mode"] == "native" {
+                            " --native"
+                        } else {
+                            ""
+                        }
                     );
                     return ExitCode::SUCCESS;
                 }
@@ -607,7 +669,17 @@ fn main() -> ExitCode {
                         println!("Private match link · Expires when this room stops\n{link}");
                     }
                     println!(
-                        "Send the full link privately. Friends need no account.\nPlay, QR code and usage · {}",
+                        "Send the full link privately. Friends need no account.{}\nRun robio deploy{} with the same project name to update.\nPlay, QR code, rollback and usage · {}",
+                        if v["mode"] == "native" {
+                            " Players need the matching app."
+                        } else {
+                            ""
+                        },
+                        if v["mode"] == "native" {
+                            " --native"
+                        } else {
+                            ""
+                        },
                         v["dashboard"].as_str().unwrap_or_default()
                     );
                     return ExitCode::SUCCESS;
@@ -645,6 +717,41 @@ fn main() -> ExitCode {
                 preflight::display(&result)
             }
         }
+        Command::Native(options) => output(options.run(), options.json, "native_failed"),
+        Command::Validate {
+            directory,
+            bundle,
+            native,
+            include,
+            max_p95_us,
+            json,
+        } => output(
+            validation::run(
+                &onboard::discover(&directory),
+                bundle,
+                native,
+                &include,
+                max_p95_us,
+            ),
+            json,
+            "validation_failed",
+        ),
+        Command::Conformance {
+            directory,
+            web,
+            room,
+            asset,
+            json,
+        } => output(
+            conformance::run(
+                &directory,
+                web.as_deref()
+                    .zip(room.as_deref())
+                    .map(|(path, room)| (path, room, asset.as_slice())),
+            ),
+            json,
+            "conformance_failed",
+        ),
         Command::Verify {
             directory,
             developer,
@@ -676,6 +783,15 @@ fn main() -> ExitCode {
         Command::Inspect { directory, json } => {
             output(onboard::inspect(&directory), json, "inspect_failed")
         }
+        Command::Generate {
+            directory,
+            out,
+            json,
+        } => output(
+            layout::generate::export(&onboard::discover(&directory), &out),
+            json,
+            "generation_failed",
+        ),
         Command::Transport {
             directory,
             out,
@@ -699,7 +815,12 @@ fn main() -> ExitCode {
             output(wasm::build(&directory), json, "wasm_build_failed")
         }
         #[cfg(feature = "wasm")]
-        Command::Wasm { players, fill } => wasm::run(players, fill),
+        Command::Wasm {
+            players,
+            fill,
+            presence,
+            contract_v2,
+        } => wasm::run(players, fill, presence, contract_v2),
         Command::New {
             #[cfg(feature = "wasm")]
             hz,
@@ -712,6 +833,8 @@ fn main() -> ExitCode {
             #[cfg(feature = "wasm")]
             let result = if matches!(template.as_str(), "fps" | "fluxyard") {
                 wasm::new_game(&directory, players.unwrap_or(12), hz.unwrap_or(60))
+            } else if template == "loadout" {
+                wasm::loadout::new_game(&directory, players.unwrap_or(12), hz.unwrap_or(60))
             } else if hz.is_some() {
                 Err(anyhow::anyhow!(
                     "--hz requires the WASM fps or fluxyard template"
@@ -767,6 +890,7 @@ fn main() -> ExitCode {
         Command::Play {
             directory,
             lan,
+            pinned,
             bind,
             port,
             no_open,
@@ -789,6 +913,7 @@ fn main() -> ExitCode {
                         stage.path().join("room"),
                         bind,
                         teams,
+                        (!pinned).then_some(port),
                     )?;
                     options.copy_invite = copy;
                     temporary = Some(stage);
@@ -1051,6 +1176,8 @@ fn main() -> ExitCode {
                     "first-match" => include_str!("../docs/first-match.md"),
                     "troubleshooting" => include_str!("../docs/troubleshooting.md"),
                     "layout" => include_str!("../docs/layout.md"),
+                    "conformance" => include_str!("../docs/conformance.md"),
+                    "native" => include_str!("../docs/native.md"),
                     "validation" => include_str!("../docs/validation.md"),
                     "self-host" => include_str!("../docs/self-host.md"),
                     "catalog" => include_str!("../docs/catalog.md"),
@@ -1332,6 +1459,18 @@ fn output(result: anyhow::Result<serde_json::Value>, json: bool, code: &str) -> 
             if json {
                 let mut report =
                     serde_json::json!({"ok":false,"code":code,"message":format!("{e:#}")});
+                if code == "validation_failed" {
+                    report["verified"] = serde_json::json!(false);
+                    report["assertion"] = serde_json::json!(
+                        e.chain()
+                            .filter_map(|cause| {
+                                let message = cause.to_string();
+                                let id = message.split(':').next()?;
+                                (id.len() == 6 && id.starts_with("E2E")).then(|| id.to_owned())
+                            })
+                            .last()
+                    );
+                }
                 if let Some(limit) = e.downcast_ref::<process::budget::Failure>() {
                     report["workerLimit"] = serde_json::json!(limit);
                 }

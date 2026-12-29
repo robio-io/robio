@@ -91,6 +91,8 @@ pub(super) struct Gateway {
     pub tls: Option<super::tls::Live>,
     pub access: Access,
     pub page: Option<Client>,
+    /// Only the dedicated temporary LAN listener serves this entry page.
+    pub lan_page: Option<String>,
     peers: Mutex<HashMap<IpAddr, Peer>>,
 }
 
@@ -277,6 +279,7 @@ impl Gateway {
             drop_in: None,
             access: Access::Shared(key),
             page: None,
+            lan_page: None,
             peers: Mutex::default(),
         }
     }
@@ -333,7 +336,13 @@ impl Gateway {
         let socket = if secure { "wss" } else { "ws" };
         let origin = format!("{scheme}://{}", self.authority);
         if req.path == Some("/play") {
-            if let Some(value) = field(headers, "Origin")? {
+            let supplied = field(headers, "Origin")?;
+            if self.lan_page.is_some() {
+                ensure!(
+                    supplied == Some(origin.as_str()),
+                    "expected same-origin LAN browser"
+                );
+            } else if let Some(value) = supplied {
                 ensure!(
                     value == self.client_origin.as_deref().unwrap_or(&origin)
                         || (!secure && value == "null"),
@@ -345,7 +354,8 @@ impl Gateway {
         }
         let path = req.path.unwrap_or_default();
         let pack = self.page.as_ref().filter(|page| {
-            path == "/"
+            self.lan_page.is_none()
+                && path == "/"
                 && page.count() > 0
                 && headers.iter().any(|h| {
                     h.name.eq_ignore_ascii_case("Accept") && h.value == PACK_TYPE.as_bytes()
@@ -353,6 +363,14 @@ impl Gateway {
         });
         let (status, body, kind) = match (path, self.page.as_ref()) {
             ("/", Some(_)) if pack.is_some() => ("200 OK", &[][..], PACK_TYPE),
+            ("/", _) if self.lan_page.is_some() => (
+                "200 OK",
+                self.lan_page.as_ref().unwrap().as_bytes(),
+                "text/html; charset=utf-8",
+            ),
+            ("/game", Some(page)) if self.lan_page.is_some() => {
+                ("200 OK", page.html.as_ref(), "text/html; charset=utf-8")
+            }
             ("/", Some(page)) => ("200 OK", page.html.as_ref(), "text/html; charset=utf-8"),
             ("/healthz", _) => ("200 OK", b"ok\n".as_slice(), "text/plain"),
             _ => match self.page.as_ref().and_then(|page| page.get(path)) {
@@ -395,6 +413,14 @@ impl Gateway {
     }
 
     pub(super) fn accept(&self, stream: TcpStream) -> Result<Option<Join>> {
+        if self.lan_page.is_some() {
+            let source = stream.peer_addr()?.ip();
+            ensure!(
+                super::endpoint::local(source)
+                    && source.is_loopback() == stream.local_addr()?.ip().is_loopback(),
+                "expected a private LAN peer"
+            );
+        }
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
@@ -427,8 +453,8 @@ impl Gateway {
         };
         if hello.first() == Some(&super::hello::DROP_IN) {
             ensure!(
-                self.tls.is_some() && player.is_none(),
-                "drop-in requires a guest TLS host"
+                (self.tls.is_some() || self.lan_page.is_some()) && player.is_none(),
+                "drop-in disabled on this listener"
             );
             let gate = self.drop_in.as_ref().context("drop-in disabled")?;
             let id = self.contract.context("missing game contract")?.id;
@@ -467,6 +493,14 @@ impl Gateway {
                 &hello[2..18],
                 request.resume.is_some() || request.attempt.is_some(),
             )?;
+        if self.lan_page.is_some() {
+            ensure!(
+                grant.as_ref().is_some_and(|p| p.guest_reservation())
+                    && request.contract.is_some()
+                    && request.attempt.is_some(),
+                "expected checked LAN guest"
+            );
+        }
         if let Some(seat) = player {
             ensure!(
                 grant.as_ref().is_some_and(|p| p.seat == seat),
@@ -506,6 +540,31 @@ impl Gateway {
         }))
     }
 
+    pub(super) fn accept_limited(&self, stream: TcpStream) -> Result<Option<Join>> {
+        let ip = stream.peer_addr()?.ip().to_canonical();
+        {
+            let mut peers = self.peers.lock().unwrap();
+            if peers.len() >= 1024 {
+                peers.retain(|_, r| {
+                    r.active > 0 || r.attempts.last.elapsed() < Duration::from_secs(30)
+                });
+                if peers.len() >= 1024 && !peers.contains_key(&ip) {
+                    return Ok(None);
+                }
+            }
+            let rate = peers.entry(ip).or_default();
+            if rate.active >= 8 || !rate.attempts.take(256, 32.) {
+                return Ok(None);
+            }
+            rate.active += 1;
+        }
+        let joined = self.accept(stream);
+        if let Some(rate) = self.peers.lock().unwrap().get_mut(&ip) {
+            rate.active -= 1;
+        }
+        joined
+    }
+
     pub(super) fn start(
         self,
         listener: TcpListener,
@@ -526,32 +585,11 @@ impl Gateway {
                 .name("robio-admission".into())
                 .spawn(move || {
                     loop {
-                        let Ok((stream, addr)) = listener.accept() else {
+                        let Ok((stream, _)) = listener.accept() else {
                             thread::sleep(Duration::from_millis(20));
                             continue;
                         };
-                        let ip = addr.ip().to_canonical();
-                        {
-                            let mut peers = gateway.peers.lock().unwrap();
-                            if peers.len() >= 1024 {
-                                peers.retain(|_, r| {
-                                    r.active > 0
-                                        || r.attempts.last.elapsed() < Duration::from_secs(30)
-                                });
-                                if peers.len() >= 1024 && !peers.contains_key(&ip) {
-                                    continue;
-                                }
-                            }
-                            let rate = peers.entry(ip).or_default();
-                            if rate.active >= 8 || !rate.attempts.take(256, 32.) {
-                                continue;
-                            }
-                            rate.active += 1;
-                        }
-                        let joined = gateway.accept(stream);
-                        if let Some(rate) = gateway.peers.lock().unwrap().get_mut(&ip) {
-                            rate.active -= 1;
-                        }
+                        let joined = gateway.accept_limited(stream);
                         if let Ok(Some(join)) = joined {
                             match tx.try_send(join) {
                                 Ok(()) => {

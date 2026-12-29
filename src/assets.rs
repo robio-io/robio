@@ -191,6 +191,27 @@ impl Client {
             )
             .filter_map(|(name, bytes)| std::str::from_utf8(bytes).ok().map(|s| (name, s)))
     }
+    /// Add the invitation only to the host's private loopback page. Rebuild
+    /// the asset index so its length cannot disagree with the served HTML.
+    pub(crate) fn with_lan_invite(&self, url: &str) -> Result<Self> {
+        let mut html = self.html.to_vec();
+        let script = format!(
+            "\n<script>\n(()=>{{const lanInvite = {};\n{}\n{}\n}})();\n</script>\n",
+            serde_json::to_string(url)?,
+            include_str!("../examples/qr.js"),
+            include_str!("../examples/share.js")
+        );
+        html.extend_from_slice(script.as_bytes());
+        Self::new(html.into(), self.files.clone())
+    }
+    pub(crate) fn supports_checked_join(&self) -> bool {
+        self.browser_sources().any(|(_, s)| {
+            s.contains("// robio:lan-v1")
+                || (s.contains("// robio:contract")
+                    && s.contains("history.state")
+                    && s.contains("joinAttempt"))
+        })
+    }
     pub fn supports_dev_seats(&self) -> bool {
         self.browser_sources()
             .any(|(_, s)| s.contains("// robio:dev-seats-v1"))

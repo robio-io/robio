@@ -26,6 +26,7 @@ use tungstenite::{Bytes, Message, WebSocket, protocol::WebSocketConfig};
 mod admission;
 pub mod backup;
 mod checkpoint;
+pub(crate) mod crossplay;
 use admission::admit;
 pub mod control;
 mod endpoint;
@@ -34,6 +35,7 @@ pub mod guest;
 mod hello;
 pub mod host;
 pub mod journal;
+mod lan;
 mod metrics;
 pub mod player;
 mod pool;
@@ -570,7 +572,7 @@ pub fn serve(
     port: u16,
     json: bool,
     options: Options,
-    host: Option<host::HostOptions>,
+    mut host: Option<host::HostOptions>,
     persistence: journal::JournalOptions,
     open: bool,
 ) -> Result<Value> {
@@ -644,6 +646,8 @@ pub fn serve(
     if host.as_ref().is_some_and(|h| h.stop_on_eof) {
         process::stop_on_eof()?;
     }
+    let lan_listener = host.as_mut().and_then(|h| h.browser_lan.take());
+    let port = if lan_listener.is_some() { 0 } else { port };
     let (listener, authority, mut identity) = if let Some(h) = &host {
         let (l, a, i) = h.listen(port, p.seats)?;
         (l, a, Some(i))
@@ -721,6 +725,17 @@ pub fn serve(
         });
         json!({"url":format!("ws://{authority}/play"),"roomKey":room,"client":link,"devSeatRecovery":recovery})
     };
+    let (tx, rx) = mpsc::sync_channel(128);
+    if let Some(lan) = lan_listener {
+        lan::start(
+            lan,
+            &mut gateway,
+            control.as_mut().context("missing LAN operator")?,
+            &mut ready,
+            tx.clone(),
+            notify.try_clone()?,
+        )?;
+    }
     let local = local_seat
         .map(|id| {
             guest::Relay::play(
@@ -745,7 +760,6 @@ pub fn serve(
             "--json"
         ]);
     }
-    let (tx, rx) = mpsc::sync_channel(128);
     wake.set_nonblocking(true)?;
     gateway.start(listener, tx, notify, gateway::ROOM_WORKERS)?;
     let local = local
@@ -771,6 +785,10 @@ pub fn serve(
         if p.ruleset == "fps" {
             println!("WASD move · arrow keys turn · Space fires. No full lobby required.");
         }
+    }
+    if !json && let Some(link) = ready["lanClient"].as_str() {
+        lan::display(link, &ready)?;
+    } else if !json {
         if ready["invitesFile"].is_null() {
             println!(
                 "To play on a private network, stop this session and run robio play --lan in the game directory."
@@ -1095,6 +1113,11 @@ impl Case {
     }
 }
 
+mod probe;
+#[cfg(feature = "wasm")]
+pub(crate) use probe::bot_handoff;
+pub(crate) use probe::{completion, privacy, protocol_probe};
+
 /// Exercise a project's private binary contract without a renderer or real time.
 pub fn scenario(
     root: &Path,
@@ -1112,7 +1135,13 @@ pub fn scenario(
     } else {
         checkpoint_at
     };
-    run_cases(root, &p, cases, wire, restricted, checkpoint_at)
+    let report = run_cases(root, &p, cases, wire, restricted, checkpoint_at)?;
+    if wire && !restricted && report["ok"] == true {
+        let mut report = report;
+        report["conformance"] = crate::conformance::run(root, None)?;
+        return Ok(report);
+    }
+    Ok(report)
 }
 
 pub(crate) fn run_cases(

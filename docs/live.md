@@ -60,6 +60,18 @@ For a declared asset set, the page permits same-origin scripts, styles, images, 
 
 Each peer IP has a 128 MiB burst budget for page and asset response bodies, replenished at 32 MiB/s. Excess downloads receive HTTP 429 with a two-second retry hint. Clients behind a shared IP share these limits. Concurrent admission and request limits also apply. The five-second transfer deadline favors small LAN builds. For large deployments plan separate client distribution.
 
+## Browser-only LAN play
+
+Robio 0.2.0 can share a temporary browser game over trusted private Wi-Fi. From the game directory run `robio play --lan`. The host keeps the terminal open and shares the **Friends** link or the QR under **Invite friends**. Use `--copy` to copy the link, `--no-open` to skip launching the host browser, and `--bind` to select one private IPv4 interface. `--port` selects the guest port. A loopback bind is for rehearsal on one computer.
+
+- **Direct and offline.** Guests need a current browser. The host serves the invitation page, game, declared assets and gameplay socket on one local TCP port. No login, DNS, internet, certificate setup, cloud relay or guest CLI is involved. A separate host-only loopback player occupies seat zero. The server assigns guests to the remaining seats in the same simulation.
+- **Trust boundary.** HTTP and ws:// carry cleartext. The link gates player admission. The browser bundle is readable on the private interface. Keep secrets out of public assets. Anyone observing or modifying traffic could capture credentials, change client code or take a seat. Avoid public networks and port forwarding. Never bypass a browser certificate warning. Use `robio play --lan --pinned` for encrypted offline play with the [installed relay](#join-a-lan-match-without-changing-browser-trust-settings), or a trusted HTTPS host for browser-only play on an untrusted network.
+- **Seat lifetime.** The group invitation is a URL fragment. The browser removes it and saves a random per-tab reservation proof before contacting the room. A successful assignment opens /game using history.state.room. The checked client saves join attempts and rotated tickets in that tab. Reload the same tab to reconnect. Opening the original link in a new tab requests a new seat. Closing a tab can lose access to a reserved seat. Fresh claims close after 15 minutes. Restarting the host creates a fresh room and invalidates the old link.
+- **Automation.** `robio play --lan --json` reports `lanClient`, `lanAddress`, `lanPort`, `lanEncrypted: false` and `dropInExpiresAt`. Share only `lanClient` privately. `client` is the host player. `url` and the development certificate refer to the internal loopback host. Never log the readiness event. Use the private stateDirectory with `robio invite DIR --drop-in`, `robio room pause-drop-in DIR` or `robio room resume-drop-in DIR`.
+- **Custom games.** Use the generated checked transport on the page's own host. A custom transport can opt in with a `// robio:lan-v1` marker. Read the assigned credential from history.state.room and implement checked Join, confirmation, resume and retry against /play. The gateway checks the exact origin, seat grant, attempt and contract independently. LAN HTTP pages must work without secure-context APIs. Test the actual phone controls and any browser features your game uses.
+
+See [connection troubleshooting](troubleshooting.md#the-second-device-cannot-join) if the guest cannot load the link.
+
 ## Host a room
 
 ```sh

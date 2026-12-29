@@ -20,6 +20,9 @@ use std::{
 pub struct HostOptions {
     #[arg(skip)]
     pub copy_invite: bool,
+    /// Only temporary browser play creates a plaintext listener.
+    #[arg(skip)]
+    pub(super) browser_lan: Option<TcpListener>,
     /// Serve a private local browser link for the host as well as the TLS room.
     #[arg(long, conflicts_with_all = ["pool", "cert"])]
     pub play: bool,
@@ -133,14 +136,33 @@ fn client_origin(value: &str) -> Result<String> {
 }
 
 impl HostOptions {
-    pub fn private_game(state: PathBuf, bind: Option<Ipv4Addr>, teams: bool) -> Result<Self> {
+    pub fn private_game(
+        state: PathBuf,
+        bind: Option<Ipv4Addr>,
+        teams: bool,
+        browser_port: Option<u16>,
+    ) -> Result<Self> {
         if let Some(ip) = bind {
             ensure!(
                 ip.is_private() || ip.is_loopback(),
                 "choose a private IPv4 address. Use robio host for self-hosting."
             );
         }
+        // Keep the operator and host seat on loopback. Only the guest
+        // gateway is reachable on the selected LAN interface.
+        let (browser_lan, bind) = if let Some(port) = browser_port {
+            let ip = match bind {
+                Some(ip) => IpAddr::V4(ip),
+                None => lan_interface()?,
+            };
+            let listener = TcpListener::bind((ip, port))
+                .with_context(|| format!("cannot listen on {ip}:{port}. Choose the host's private Wi-Fi address with --bind and an available --port"))?;
+            (Some(listener), Some(Ipv4Addr::LOCALHOST))
+        } else {
+            (None, bind)
+        };
         Ok(Self {
+            browser_lan,
             copy_invite: false,
             play: true,
             seat: None,

@@ -124,6 +124,10 @@ pub fn doctor(root: &Path) -> Result<Value> {
         .output().ok().filter(|r|r.status.success()).map(|r|String::from_utf8_lossy(&r.stdout).trim().to_owned());
     let mut issues = Vec::new();
     let mut warnings = Vec::new();
+    let browser = crate::conformance::browser_executable();
+    if browser.is_none() {
+        warnings.push("Browser validation needs Chrome or Chromium in /Applications on macOS or /usr/bin on Linux. Local play can use another browser.");
+    }
     let project = if dir.join("robio.json").exists() {
         match project::load(&dir) {
             Ok(p) => {
@@ -160,11 +164,15 @@ pub fn doctor(root: &Path) -> Result<Value> {
     } else if project.is_some() {
         json!(["robio", "test", dir, "--json"])
     } else {
-        json!(["robio", "start", root, "--json"])
+        json!(["robio", "new", root.join("arena"), "--json"])
     };
     Ok(
         json!({"ok":issues.is_empty(),"code":if issues.is_empty(){"ready"}else{"diagnostics_failed"},
         "version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+        "capabilities":{"schema":1,"wasm":cfg!(feature = "wasm"),
+            "validationPolicy":crate::validation::POLICY,"browserLan":true,
+            "nativeProtocol":2,"codecs":["rust","typescript"]},
+        "browserValidation":{"detected":browser.is_some(),"executable":browser},
         "python":python,"project":project,"executedProject":false,"warnings":warnings,"issues":issues,"next":next,
         "worker":{"defaults":crate::process::worker::Limits::default(), "isolation":crate::process::isolation::description(),
             "defaultStepMs":crate::process::TIMEOUT.as_millis(),
@@ -206,9 +214,8 @@ pub fn display_doctor(d: &Value) -> Result<()> {
         println!("Run robio test in the project directory to check your game.");
     } else {
         println!(
-            "Ready for your first match. Run robio start first-match --example cards in a fresh directory."
+            "Create your first game with robio new arena in a fresh directory. See robio docs new-game."
         );
-        println!("Create your own game with robio new arena. See robio docs new-game.");
         println!("Adding multiplayer to an existing game? Run robio docs agent.");
     }
     println!("Use robio doctor --json for full diagnostics or --report for a shareable summary.");
@@ -226,6 +233,7 @@ pub fn report(diagnostics: Option<&Value>) -> Value {
         "code":if d["ok"]==true {"ready"} else {"diagnostics_failed"},
         "version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
         "pythonAvailable":d["python"].is_string(),
+        "browserDetected":d["browserValidation"]["detected"]==true,
         "projectLoaded":d["project"].is_object(),
         "issues":d["issues"].as_array().map_or(0,Vec::len),
         "warnings":d["warnings"].as_array().map_or(0,Vec::len)
@@ -346,21 +354,32 @@ pub(crate) fn open_browser(link: &str) {
 pub fn copy_invite(state: PathBuf) {
     let _ = std::thread::Builder::new()
         .name("robio-invitation".into())
-        .spawn(move || {
-            if write_invitation(&state).is_ok() {
-                eprintln!("Invitation copied. Send it privately. Guests run robio join --open.");
-            } else {
-                eprintln!("Clipboard unavailable. Run the printed robio invite command.");
+        .spawn(move || match write_invitation(&state) {
+            Ok(true) => {
+                eprintln!("Link copied. Send it privately. Guests open it in their browser.")
+            }
+            Ok(false) => {
+                eprintln!("Invitation copied. Send it privately. Guests run robio join --open.")
+            }
+            Err(_) => {
+                eprintln!("Clipboard unavailable. Use the printed link or invitation command.")
             }
         });
 }
 
-fn write_invitation(state: &Path) -> Result<()> {
-    use std::process::Stdio;
-
+fn write_invitation(state: &Path) -> Result<bool> {
     let link = crate::live::control::drop_in(state)?;
     let invite = crate::live::guest::group(&link)?;
-    let code = invite["joinCode"].as_str().context("no group code")?;
+    let browser = invite["client"].as_str();
+    let code = browser
+        .or_else(|| invite["joinCode"].as_str())
+        .context("no group invitation")?;
+    copy_text(code)?;
+    Ok(browser.is_some())
+}
+
+pub fn copy_text(code: &str) -> Result<()> {
+    use std::process::Stdio;
     let mut command = if cfg!(target_os = "macos") {
         Command::new("/usr/bin/pbcopy")
     } else if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -381,6 +400,5 @@ fn write_invitation(state: &Path) -> Result<()> {
         .context("missing clipboard input")?
         .write_all(code.as_bytes());
     ensure!(child.wait()?.success(), "clipboard unavailable");
-    sent?;
-    Ok(())
+    Ok(sent?)
 }

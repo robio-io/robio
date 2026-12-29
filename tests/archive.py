@@ -54,6 +54,7 @@ def main():
         assert not any(source.rglob("*.tf"))
         assert not any((source / "src" / name).exists() for name in ("cloud.py", "optimize.py"))
         for filename in ("source/src/deploy/cloud.rs", "source/src/deploy/optimize.rs",
+                         "source/src/live/lan.html", "source/tests/live/lan.rs",
                          "source/LICENSE", "source/examples/LICENSE", "third-party/inventory.txt",
                          "third-party/rust-library.html", "source/Cargo.lock"):
             assert (pack / filename).stat().st_size > 0
@@ -68,7 +69,15 @@ def main():
             return json.loads(subprocess.check_output([binary, *args, "--json"], cwd=root,
                                                       env=env, timeout=30))
 
-        assert run("docs", "self-host")["topic"] == "self-host"
+        diagnostics = run("doctor")
+        assert diagnostics["version"] == version and diagnostics["executedProject"] is False
+        assert diagnostics["capabilities"]["validationPolicy"] == "robio-e2e-v2"
+        assert diagnostics["capabilities"]["wasm"] and diagnostics["capabilities"]["browserLan"]
+        for topic in ("new-game", "native", "conformance", "validation", "self-host"):
+            assert run("docs", topic)["text"] == (source / "docs" / f"{topic}.md").read_text()
+        for path in ("formal/reference.rs", "formal/check.rs", "formal/mutations.rs",
+                     "formal/worker.rs", "formal/seat-v1.txt", "src/layout/codec.ts"):
+            assert (source / path).read_bytes() == (checkout / path).read_bytes()
         player = run("player", "--out", "member.pem", user="player")
         assert run("player", "--inspect", "member.pem")["playerId"] == player["playerId"]
         assert not (root / "developer").exists()

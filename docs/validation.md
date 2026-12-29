@@ -2,6 +2,72 @@
 
 Use a dedicated directory for test runs. These checks exercise the Robio CLI and bundled rules on one computer. Before accepting a build, run the same checks on the target hardware with your game, its client and representative inputs.
 
+## Full browser validation
+
+Robio 0.2.0 includes the Rust verifier. Run it in a trusted project with Chrome or Chromium installed under /Applications on macOS or /usr/bin on Linux. Allow local loopback sockets. A fresh FPS includes its gameplay specification. Loadout uses the managed compiler on its first build.
+
+```sh
+robio validate --json
+```
+
+This creates a temporary signed release with a disposable identity. It runs protocol conformance, checks the scenario directly and over the wire, and starts two clean Chromium profiles. One uses desktop keys, the other emulates touch. The verifier observes binary frames, server acknowledgements, reconstructed views and the opponent's visible result through the browser debugging pipe. It reloads each client, checks seat continuity and ticket rotation, and requires new acknowledged input on both connections. No game-supplied test script or saved pass can authorize this run.
+
+A third clean browser plays a separate match against the [native Rust SDK](native.md). The gate requires distinct seats, each action's effect on the opposite player, two ticket rotations, new acknowledged inputs and exact agreement with each seat's private authoritative state. It runs every remaining worker tick without wall-clock sleeps, coalescing idle displays. A terminal match must deliver matching finish notices. Continuous games use a common snapshot boundary. The report records this as `checks.crossplay`. Its `snapshotsCompared` counter includes both seats for each delivered update during completion.
+
+Use `robio validate --native` to stage a signed server without browser files. It requires the same game, protocol, privacy, recovery and performance checks with two native players. Its report must say `native-native` with a null browser pair. A hosted browser release requires `browser-native` and both desktop and touch evidence. The verifier selects the required mode from the approved package type. A supplied report cannot grant coverage.
+
+For the exact room-bound page and optimized assets use `robio deploy --check --json`. To retest a portable hosted deployment use `robio validate --bundle path/to/bundle --json`. A bundle contains hosting.json, server/ and public/. Validation uses loopback with the deployment's room host routed to the test room. It does not contact a hosting provider. A successful run reports `ok: true`, `verified: true`, policy `robio-e2e-v2`, an empty missing list, checks and a release identity. Identity covers the verifier executable, policy, signer, signed release, contract, configuration, origins and the complete file inventories. A fresh temporary signing key changes the release ID. An old identity can reveal drift but cannot grant a pass.
+
+| JSON diagnostic | What to inspect |
+| --- | --- |
+| coverage_missing | Read missing. Provide a checked multiplayer layout, client, controls, scenario and gameplay specification. |
+| E2E001 | Check signed files, asset inventory, room binding and protocol conformance. |
+| E2E002 | Supply scenario.json with an action and expectations for both seats on that tick. Direct and reconstructed views must agree. |
+| E2E003 | Compare declared private fields after a real action and a neutral command. Only the acting seat may change those fields. |
+| E2E004 | Check the actual keyboard and touch commands, acknowledgements, opponent snapshot and visible HUD or movement. |
+| E2E005 | Check reload, seat restoration, rotated credentials and input after rejoining. |
+| E2E006 | Check delivery, retries and p95 step time under the fixed simulated link. |
+| E2E007 | Check signed TLS host restart, durable replay, input and ticket recovery. |
+| E2E008 | Check the finish condition, result and rejection of late input. |
+| E2E009 | Check both clients’ joins, opponent effects, resumed inputs, final views and terminal notices. |
+
+The load probe sends neutral traffic for 120 ticks at full capacity with seed 42, 120 ms round-trip latency, 20 ms jitter, 5% loss and 10% reordering. It requires an actual retry, all inputs acknowledged and every delivered view verified. The run must acknowledge 120 commands per seat. The p95 acknowledgement budget is 500 ms plus eight ticks rounded up to whole milliseconds. The p95 server step must fit one tick. `--max-p95-us` can tighten that limit. This is a separate simulated network run. Browser sessions use real loopback. A continuous game reports continuous completion coverage. A game with finishWhen must finish within 90 seconds of simulated neutral play. The WASM FPS must draw at 90 seconds and the Python FPS at 60.
+
+### Custom gameplay specification
+
+The FPS and Loadout checks are built in. Add cases in scenario.json for those profiles and leave the validation property unset. Loadout verifies private weapon and ammo, and visible opponent jumps. Other games can declare a transition in robio.json alongside [checked bindings](conformance.md). For example, a selection game might show an opponent's public signal while keeping ammunition private.
+
+```json
+{
+  "validation": {
+    "action": "KeyQ", "field": "signal", "before": 1, "after": 2,
+    "outputId": "signal", "touchId": "select", "privateFields": ["ammo"]
+  }
+}
+```
+
+The action names a keyboard binding. Give its touch control the HTML id select. Each opponent must see their own signal field change from 1 to 2 when the other player acts. Use a scalar in the fixed part of layout.view. Render just its number as visible text in the element with id signal. Its screen region must change. Declare each private fixed field, including arrays, and exercise each through the bindings. Use an empty list for fully shared views. Scenarios still need explicit expected bytes. No assertion can infer undeclared secrets or the full rules of a new game. Canvas-only effects and other unsupported interactions need additional verifier support before they can earn this coverage.
+
+Treat a nonzero exit or absent verification as a failed gate. Hosted deployment checks the staged files before requesting approval and again after final room binding. The corresponding service must rerun the verifier on the upload and pin its own evidence. A standalone server, external site or offline export with missing coverage has no verified browser result. Anyone controlling a local executable can modify it. Only a trusted service can enforce hosted publication independently of the uploader.
+
+## Protocol conformance
+
+See [protocol conformance v1](conformance.md) for custom bindings, the worker profile, evidence fields and the independent Rust model. Older 0.1.9 downloads predate this policy.
+
+## FPS conformance v1
+
+In a WASM FPS project created with Robio 0.2.0, run `robio conformance --json` to exercise the required checks independently of `scenario.json`. Run only trusted games locally. Robio starts temporary workers and, when required, opens the client in a disposable browser profile.
+
+| Failure | Required check |
+| --- | --- |
+| FPS001 | The ABI 1 FPS adapter accepts exactly three fixed input bytes. Use a button mask followed by a little-endian 16-bit life number and enable contract checks. Updating a contract marker cannot extend the adapter. |
+| FPS002 | All seats join, send commands, reconstruct snapshots and receive acknowledgements. A second worker resumes from a checkpoint and reproduces subsequent views. The shipped module must also match the built-in gameplay trace. |
+| FPS003 | A changed browser game must join the expected room, send neutral input, press and release the forward and fire keys, and receive acknowledgements for the expected commands. Install Chrome on macOS or Chrome or Chromium under /usr/bin on Linux. Missing evidence fails the check. |
+
+The JSON report distinguishes `bundled` (the exact shipped client, module and standard contract with no extra assets, covered by browser CI), `controls-passed` (an observed browser run) and `server-only` (no browser verified). A null gameplay reference means the worker has custom rules. Add game-specific scenarios and exercise two players. Passing these checks alone does not establish visual correctness, touch controls or custom gameplay semantics.
+
+`robio check` performs static validation. `robio test --wire`, `robio preflight`, signed exports with `robio publish --out` and deployment staging apply the required checks to WASM projects. `robio deploy --check` also exercises the staged, room-bound client after optimization. No game option skips a required check. Keep using the normal project-specific tests as well. The worker profile runs for Python and native server programs too. A browser profile cannot test a native application.
+
 ## Test local browser recovery
 
 Build the release CLI, then run these checks with Chrome installed. Set `CHROME` to the executable if needed. Add `--isolate` on a supported host.

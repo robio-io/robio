@@ -15,6 +15,9 @@ python3 -B tests/integration.py
 python3 -B tests/world.py
 python3 -B tests/room_health.py
 node tests/playback.mjs
+cargo test --offline --locked --test live browser_lan
+node tests/group_browser.mjs --lan
+node tests/group_browser.mjs --new-game
 cargo test --offline --locked --release --test load -- --include-ignored
 ROBIO_SOAK_ROOMS=6 ROBIO_SOAK_SECONDS=120 cargo test --offline --locked --release --test host concurrent_paced_tls_rooms -- --ignored --nocapture
 cargo test --offline --locked --release --test live hundred_seat_ -- --ignored --nocapture
@@ -47,6 +50,19 @@ The release matrix builds each starter in a temporary workspace with a separate 
 
 The party stress test runs twelve concurrent CLI workers with seeded party sizes, shuffled duplicate requests and releases. It verifies team assignments, non-overlapping seats, sticky refusals and invalidated reservations. Try --rooms 32 --rounds 1 to exercise the full dispatch list. Each room runs a local TLS host and Python worker. The number of accepted parties depends on scheduling.
 
+## Protocol changes
+
+Follow [protocol conformance](docs/conformance.md). The reference model, its assertions, the loopback fixture and the mutation runner use the pinned Rust toolchain. Fetch dependencies once with `cargo fetch --locked`. Run the required checks before packaging. Use Chrome for browser tests, Node 24 or newer for TypeScript and the managed WASM compiler for the Loadout test. The first build downloads the compiler.
+
+```sh
+cargo test --locked --offline --test protocol -- --mutations
+cargo test --locked --offline --test contracts -- --include-ignored
+cargo test --locked --offline --test validation -- --include-ignored --test-threads=1
+cargo test --locked --offline --test fluxyard -- --include-ignored --skip cli_only_fluxyard
+```
+
+For an intentional protocol change, review the model, assumptions, state count, frozen vectors and implementation together. Keep the expected transitions independent of the live code. A game cannot replace these tests.
+
 ## Publication boundary
 
 The public checkout contains the CLI, engine, examples, guides and client-side tests. The hosted service, its operational tests and its infrastructure are maintained separately. Keep credentials, state and operator configuration out of this repository. Run `python3 tests/hosting_assets.py` after building the release CLI to exercise offline packaging.
@@ -69,6 +85,8 @@ Install the public CLI with `npm install -g @robioio/robio`. The launcher requir
 To package locally after running `scripts/package.py`, pass its `.tar.gz` to `python3 scripts/package_npm.py`. This step uses Python 3.12+ and npm and writes tarballs to `target/npm/`. Pass the launcher tarball and the matching platform tarball to `python3 tests/npm_package.py` to smoke-test a global install against a local registry.
 
 When GitHub Actions is enabled for a release, the `Robio npm packages` workflow builds and smoke-tests x64 and arm64 packages on macOS and Linux. Each runner uploads the tested npm tarballs and the original Robio archive with its checksum.
+
+For a rehearsal before tagging, manually run the workflow on the candidate branch with `publish` disabled. It exercises all four runners and checks launcher equality and archive checksums. Only a matching tag build is eligible for publishing.
 
 Tag the release `v<version>` using the version in `Cargo.toml`. The tag build produces artifacts for review. Download all four artifact directories intact. Verify each archive and npm checksum, compare the launcher copies and inspect the corresponding source, notices and build signatures. From the download root, reproduce the review job with `LC_ALL=C sha256sum npm-*/npm/*.tgz | LC_ALL=C sort > npm-checksums.txt` and `sha256sum npm-checksums.txt`. After release approval, dispatch `npm-release.yml` from the same tag with `publish` enabled, the tag build run ID in `reviewed_run` and that final digest in `reviewed_sha256`. This consumes the reviewed artifacts directly. Expired or changed artifacts require another review. Configure the npm trusted publisher for `@robioio/robio` with the GitHub repository `robio-io/robio` and workflow filename `npm-release.yml`.
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Fluxyard ABI: no imports, one shared view. Guest memory offsets are never host pointers.
+//! No imports. Guest exchange buffers are bounds checked in linear memory.
+mod adapter;
 use super::*;
 use std::{
     io,
@@ -20,9 +21,10 @@ pub(super) struct Guest {
     input: usize,
     output: usize,
     hash: blake3::Hash,
+    adapter: Option<adapter::Adapter>,
 }
 impl Guest {
-    pub fn new(bytes: &[u8]) -> Result<Self> {
+    pub fn new(bytes: &[u8], contract: Option<project::Contract>) -> Result<Self> {
         let mut cfg = Config::default();
         cfg.consume_fuel(true)
             .compilation_mode(wasmi::CompilationMode::Eager);
@@ -43,12 +45,22 @@ impl Guest {
         store.limiter(|x| x);
         store.set_fuel(FUEL)?;
         let instance = Instance::new(&mut store, &module, &[])?;
+        let (init, step, adapter) = if let Some(id) = contract {
+            (
+                "robio_init",
+                "robio_step",
+                Some(adapter::Adapter::new(&instance, &mut store, id)?),
+            )
+        } else {
+            ("init", "step", None)
+        };
         Ok(Self {
+            adapter,
             memory: instance
                 .get_memory(&mut store, "memory")
                 .context("missing memory")?,
-            init_fn: instance.get_typed_func(&mut store, "init")?,
-            step: instance.get_typed_func(&mut store, "step")?,
+            init_fn: instance.get_typed_func(&mut store, init)?,
+            step: instance.get_typed_func(&mut store, step)?,
             input: 0,
             output: 0,
             store,
@@ -60,6 +72,10 @@ impl Guest {
             .init_fn
             .call(&mut self.store, (n.into(), hz.into(), fill.into()))?
             .try_into()?;
+        if let Some(adapter) = &mut self.adapter {
+            self.output = self.input;
+            return adapter.init(self.memory.data(&self.store), self.input, n, hz, fill);
+        }
         self.output = self.input + usize::from(n) * 7;
         ensure!(
             self.output + 8192 <= self.memory.data_size(&self.store),
@@ -77,7 +93,7 @@ impl Guest {
         Ok(size)
     }
 
-    // Fluxyard keeps all persistent state in linear memory. Only restore at a
+    // Guests keep persistent state in linear memory. Only restore at a
     // call boundary, on the identical module and tick, in the private worker.
     fn checkpoint(
         &mut self,
@@ -89,8 +105,14 @@ impl Guest {
         reader.read_exact(&mut op)?;
         let mut header = self.hash.as_bytes().to_vec();
         header.extend(tick.to_le_bytes());
+        if let Some(adapter) = &self.adapter {
+            adapter.bind(&mut header);
+        }
         match op[0] {
             b'S' => {
+                if let Some(adapter) = &self.adapter {
+                    adapter.save(&mut header);
+                }
                 let mut zip = flate2::write::ZlibEncoder::new(header, flate2::Compression::fast());
                 zip.write_all(self.memory.data(&self.store))?;
                 let data = zip.finish()?;
@@ -112,8 +134,12 @@ impl Guest {
                     data.starts_with(&header),
                     "checkpoint module or tick mismatch"
                 );
+                let mut compressed = &data[header.len()..];
+                if let Some(adapter) = &mut self.adapter {
+                    adapter.restore(&mut compressed, tick)?;
+                }
                 let mut bytes = Vec::new();
-                flate2::read::ZlibDecoder::new(&data[header.len()..])
+                flate2::read::ZlibDecoder::new(compressed)
                     .take(HEAP as u64 + 1)
                     .read_to_end(&mut bytes)?;
                 let old = self.memory.data_size(&self.store);
@@ -134,12 +160,30 @@ impl Guest {
     }
 }
 
-pub(super) fn serve(n: u8, fill: bool) -> Result<()> {
+pub(super) fn serve(n: u8, fill: bool, presence: bool, contract_v2: Option<String>) -> Result<()> {
     let hz: u8 = std::env::var("ROBIO_TICK_HZ")?.parse()?;
     ensure!((30..=128).contains(&hz), "unsupported Fluxyard clock");
     let mut socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     let mut reader = io::BufReader::new(socket.try_clone()?);
-    let mut guest = Guest::new(&project::read_bounded(Path::new("game.wasm"), MAX_MODULE)?)?;
+    let manifest = if let Some(id) = contract_v2 {
+        let p = project::manifest(Path::new("."))?;
+        ensure!(
+            p.wasm_abi == 2
+                && p.contract().hex() == id
+                && p.seats == n
+                && p.tick_hz == hz
+                && presence
+                && fill == p.command.iter().any(|a| a == "--fill"),
+            "P002: changed worker contract"
+        );
+        Some(p)
+    } else {
+        None
+    };
+    let mut guest = Guest::new(
+        &project::read_bounded(Path::new("game.wasm"), MAX_MODULE)?,
+        manifest.as_ref().map(project::Project::contract),
+    )?;
     guest.init(n, hz, fill)?;
     let mut inputs = vec![0; usize::from(n) * 7];
     let mut view = [0; 8192];
@@ -153,12 +197,32 @@ pub(super) fn serve(n: u8, fill: bool) -> Result<()> {
             continue;
         }
         ensure!(header[4] == n, "unexpected seat count");
-        for row in inputs.chunks_exact_mut(7) {
+        let mut connected = [0u8; 16];
+        if presence {
+            reader.read_exact(&mut connected[..usize::from(n).div_ceil(8)])?;
+        }
+        if let Some(p) = &manifest {
+            guest.exchange_private(
+                p,
+                tick,
+                u128::from_le_bytes(connected),
+                &mut reader,
+                &mut inputs,
+                &mut response,
+            )?;
+            socket.write_all(&response)?;
+            continue;
+        }
+        for (seat, row) in inputs.as_chunks_mut::<7>().0.iter_mut().enumerate() {
             let mut item = [0; 5];
             reader.read_exact(&mut item)?;
             let size = u16::from_le_bytes([item[0], item[1]]);
             ensure!(matches!(size, 0 | 3), "unexpected Fluxyard command");
-            row[0] = size as u8;
+            row[0] = if size == 0 && connected[seat / 8] & (1 << (seat % 8)) != 0 {
+                1
+            } else {
+                size as u8
+            };
             row[4..].copy_from_slice(&item[2..]);
             if size == 3 {
                 reader.read_exact(&mut row[1..4])?

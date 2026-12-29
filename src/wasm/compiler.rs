@@ -121,9 +121,17 @@ pub(super) fn stamp(source: &[u8]) -> Vec<u8> {
     section
 }
 
+pub(super) fn contract_stamp(contract: &project::Contract, fill: bool) -> Vec<u8> {
+    let mut section = b"\x00\x1a\x08robio.v2".to_vec();
+    section.extend(contract.id);
+    section.push(fill.into());
+    section
+}
+
 pub(super) fn compile(root: &Path) -> Result<Value> {
+    let p = project::manifest(root)?;
     ensure!(
-        project::manifest(root)?.command[0] == "robio:wasm",
+        p.command[0] == "robio:wasm",
         "expected a Robio WASM project"
     );
     let source = project::read_bounded(&root.join("game.rs"), 1 << 20)?;
@@ -132,6 +140,17 @@ pub(super) fn compile(root: &Path) -> Result<Value> {
         "preparing the managed compiler. First build needs access to static.rust-lang.org",
     )?;
     fs::write(stage.path().join("game.rs"), &source)?;
+    let fill = p.command.iter().any(|a| a == "--fill");
+    if p.wasm_abi == 2 {
+        let mut api = crate::layout::generate::rust(&p)?;
+        api.push_str(include_str!("guest.rs"));
+        if !fill {
+            api.push_str("\nfn strategy(_: u32, _: usize) -> Option<Input> { None }\n");
+        } else {
+            api.push_str("\nuse crate::bot as strategy;\n");
+        }
+        fs::write(stage.path().join("robio.rs"), api)?;
+    }
     let result = Command::new(dir.join("bin/rustc"))
         .current_dir(stage.path())
         .env_clear()
@@ -152,14 +171,23 @@ pub(super) fn compile(root: &Path) -> Result<Value> {
         .status()?;
     ensure!(result.success(), "game.rs did not compile");
     let out = stage.path().join("game.wasm");
-    fs::OpenOptions::new()
-        .append(true)
-        .open(&out)?
-        .write_all(&stamp(&source))?;
+    let mut file = fs::OpenOptions::new().append(true).open(&out)?;
+    file.write_all(&stamp(&source))?;
+    let contract = (p.wasm_abi == 2).then(|| p.contract());
+    if let Some(id) = &contract {
+        file.write_all(&contract_stamp(id, fill))?;
+    }
+    drop(file);
     let bytes = project::read_bounded(&out, MAX_MODULE)?;
-    let mut guest = runtime::Guest::new(&bytes)?;
-    let p = project::manifest(root)?;
-    guest.init(p.seats, p.tick_hz, p.command.iter().any(|a| a == "--fill"))?;
+    let mut guest = runtime::Guest::new(&bytes, contract)?;
+    guest.init(p.seats, p.tick_hz, fill)?;
+    let current = project::manifest(root)?;
+    ensure!(
+        current.contract() == p.contract()
+            && current.command == p.command
+            && project::read_bounded(&root.join("game.rs"), 1 << 20)? == source,
+        "project changed during wasm-build"
+    );
     // rustc emits an executable. This module is data read by Robio, and
     // Cloud reconstructs uploaded files without executable permissions.
     fs::set_permissions(&out, fs::Permissions::from_mode(0o600))?;

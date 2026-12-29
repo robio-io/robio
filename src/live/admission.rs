@@ -271,3 +271,6 @@ mod tests {
         assert!(a.confirm(Some([3; 16]), &ack).is_err());
     }
 }
+
+#[cfg(test)]
+mod model;

@@ -105,7 +105,7 @@ impl Drop for Host {
     }
 }
 
-fn host_check(
+pub(crate) fn host_check(
     build: &Path,
     state: &Path,
     signer: &str,
@@ -229,6 +229,13 @@ impl Report {
         let build = stage.path().join("game");
         let state = stage.path().join("room");
         let package = release::export(root, Some(&build), include, out.is_none())?;
+        self.results["conformance"] = package["conformance"].clone();
+        if package["conformance"]["browser"] == "protocol-only" {
+            self.warnings.push("Browser actions unverified. Configure checked keyboard bindings before browser deployment.");
+        }
+        if package["conformance"]["checks"]["input"] == "transport-only" {
+            self.warnings.push("Opaque worker input. Add layout.input to enable generated command and replay checks.");
+        }
         let signer = package["developerId"].as_str().context("missing signer")?;
         let id = package["releaseId"].as_str().context("missing build ID")?;
         let verify = || release::verify(&build, Some(signer), Some(id));
@@ -242,12 +249,19 @@ impl Report {
         let p = project::load(&build)?;
         let cases: Vec<live::Case> =
             serde_json::from_slice(&project::read_bounded(&build.join(scenario), 1024 * 1024)?)?;
-        if p.ruleset == "fps" {
+        let wasm = project::manifest(&build)?.command[0] == "robio:wasm";
+        if p.wasm_abi == 1 && (wasm || p.ruleset == "fps") {
             let fixture: Value = serde_json::from_slice(&project::read_bounded(
                 &build.join(scenario),
                 1024 * 1024,
             )?)?;
             let starter = fixture == crate::create::scenario(p.seats);
+            #[cfg(feature = "wasm")]
+            let starter = if wasm {
+                crate::wasm::starter(&fixture, p.seats, p.tick_hz)
+            } else {
+                starter
+            };
             self.results["starterScenario"] = json!(starter);
             if starter {
                 self.warnings.push("The FPS template scenario is unchanged. Add assertions for your game's mechanics and match result.");
@@ -416,6 +430,9 @@ pub fn display(v: &Value) -> Result<()> {
         v["seats"], v["scenario"]["checks"]
     );
     println!("Verified TLS access, seat recovery and journal replay.");
+    if let Some(mode) = v["conformance"]["browser"].as_str() {
+        println!("Protocol checks passed. Browser coverage • {mode}");
+    }
     if let Some(kbps) = v["load"]["traffic"]["downKbps"].as_f64() {
         println!(
             "Simulated network • {:.1} kb/s aggregate snapshots • {:.0} µs p95 step",

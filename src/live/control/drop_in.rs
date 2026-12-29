@@ -35,6 +35,7 @@ pub(in crate::live) struct Gate {
 }
 pub(super) struct Inbox {
     pub(super) key: Secret,
+    pub(super) lan_client: Option<String>,
     pub(super) until: u64,
     pub(super) deadline: Instant,
     guests: Receiver<Guest>,
@@ -93,11 +94,21 @@ impl Control {
         wake.set_nonblocking(true)?;
         self.guests = Some(Inbox {
             key,
+            lan_client: None,
             until,
             guests,
             deadline: Instant::now() + remaining,
         });
         Ok(Gate { key, wake, send })
+    }
+    pub(in crate::live) fn lan_invite(&mut self, authority: &str) -> Result<String> {
+        let inbox = self.guests.as_mut().context("missing guest inbox")?;
+        let contract = self.info["contractId"]
+            .as_str()
+            .context("missing contract")?;
+        let url = format!("http://{authority}/#lan={}.{contract}", hex(&inbox.key));
+        inbox.lan_client = Some(url.clone());
+        Ok(url)
     }
     pub(super) fn poll_guests(&self, seats: &[Seat], game: &mut Session<'_>) {
         let Some(inbox) = &self.guests else { return };

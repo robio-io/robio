@@ -1,5 +1,7 @@
 # Add multiplayer with a coding agent
 
+Starting from an idea? Read `robio docs new-game` or the [new game guide](new-game.md).
+
 Open your game's working tree in your coding assistant. Start on a branch with a clean diff or work in a copy. Install Robio first. Run `robio docs agent` to read this recipe offline. Older versions have `robio docs integration`.
 
 ## Copy this prompt

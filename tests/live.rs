@@ -870,3 +870,7 @@ fn journals_refuse_incompatible_contracts_before_launch_and_read_legacy_records(
     assert!(replay["contractId"].is_null());
     assert_eq!(replay["ticks"], 0);
 }
+
+#[cfg(feature = "wasm")]
+#[path = "live/lan.rs"]
+mod lan;

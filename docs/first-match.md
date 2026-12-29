@@ -25,7 +25,7 @@ cd arena
 robio play
 ```
 
-Play solo with bots or bring friends. The number is a capacity. Stop the server with Ctrl-C before changing it with `robio resize --players 8`. Verify your game with `robio preflight`.
+Play solo with bots or bring friends. The number is a capacity. Stop the server with Ctrl-C before changing it with `robio resize --players 8`. Run `robio test --wire` and `robio preflight`. Before publishing, run `robio validate --json` with Chrome or Chromium installed. Require a successful exit and `verified: true`, then run `robio deploy --check` offline.
 
 ## Play in two tabs
 
@@ -43,11 +43,19 @@ robio start first-shooter --example heroes
 
 Use a mouse and keyboard. Pick roles in two tabs and look for a shared match. Running a project starts its configured game process with your permissions. Only run projects you trust.
 
-## Play across two computers
+## Play on the same Wi-Fi
 
-Both players install Robio. Use the same trusted private network. For a temporary room, run `robio play --lan --copy` in your game directory. Privately send the clipboard code to a friend. They run `robio join --open` and paste the code. If clipboard tools are unavailable, run the printed invite command in another terminal. Stopping the host removes the temporary room.
+With Robio 0.2.0, connect both devices to trusted private Wi-Fi. Only the host needs Robio. In the game directory run
 
-### Save a room for later
+```sh
+robio play --lan
+```
+
+Open **Invite friends** in the host's game and let a friend scan the QR code. You can also send the **Friends** link printed in the terminal. Add `--copy` to copy it automatically. Guests open the complete link in their browser. No install, account, internet access or certificate setup is needed. Keep the host running. Reload the same tab to resume. Press Ctrl-C on the host to end the match.
+
+The browser link uses unencrypted HTTP and WebSocket. Anyone who can observe or change local traffic could read the game or take a seat. For encrypted offline play, run `robio play --lan --pinned --copy` and have guests run `robio join --open` with Robio installed. The older 0.1.9 CLI uses this code-based flow with `--lan` alone. See [LAN details](live.md#browser-only-lan-play).
+
+### Save a room for later with Robio installed on both computers
 
 On the host, choose fresh names for the game and room state. In a new working directory run
 
@@ -69,9 +77,9 @@ robio join
 
 Paste the code at the hidden prompt and open the new link printed on that computer. Each computer uses its own local link. Check the private hands, play a round and refresh one tab. If the relay stopped, run the same join command again with the same local profile. See [recovery](live.md#drop-in-play).
 
-## Play on a phone or over the internet
+## Play over the internet
 
-A phone cannot open another computer's localhost link. A browser-only guest needs a host with a trusted TLS certificate and a reachable address. Use the HTTPS guest invitation from that host. Never accept a certificate warning. The LAN code flow above requires a guest CLI. See [self-hosting](self-host.md) for a public endpoint. Robio's managed pilot is invitation-only.
+On the same trusted Wi-Fi, a phone can open the **Friends** link above. Keep the host's localhost link private. For guests on another network, use an HTTPS invitation from a reachable host with a trusted TLS certificate. Never accept a certificate warning or forward the LAN port. See [self-hosting](self-host.md) for a public endpoint. Robio's managed pilot is invitation-only.
 
 ## What to try next
 

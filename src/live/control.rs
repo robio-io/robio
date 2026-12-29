@@ -416,6 +416,9 @@ impl Permit {
     pub fn valid(&self, resume: bool) -> bool {
         self.active.load(Ordering::Acquire) && (resume || Instant::now() < self.expires)
     }
+    pub(super) fn guest_reservation(&self) -> bool {
+        self.reservation.is_some()
+    }
     pub fn matches(&self, key: &[u8]) -> bool {
         bool::from(self.key.ct_eq(key))
     }
@@ -966,6 +969,7 @@ impl Control {
             link["ok"] = json!(true);
             link["browserClient"] = json!(true);
             link["roomKey"] = json!(hex(&guests.key));
+            link["lanClient"] = json!(guests.lan_client);
             link["seat"] = json!(0);
             link["expiresAt"] = json!(guests.until / 1000);
             link["dropIn"] = json!(true);
@@ -1037,5 +1041,14 @@ impl Control {
         } else {
             Ok(json!({"ok":true,"seat":id,"revoked":true}))
         }
+    }
+}
+
+#[cfg(test)]
+impl Permit {
+    pub(super) fn for_trace(active: bool) -> Result<std::sync::Arc<Self>> {
+        let permit = Self::new(0, 60)?;
+        permit.active.store(active, Ordering::Release);
+        Ok(std::sync::Arc::new(permit))
     }
 }

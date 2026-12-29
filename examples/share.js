@@ -1,11 +1,16 @@
 // Only a group invitation can be shared. Never copy a seat or a local development ticket.
-if (hosted && /^#drop-in=[a-f0-9]{32}\.[a-f0-9]{32}$/.test(groupLink)) {
-  const invitation = location.origin + location.pathname + groupLink
+if (typeof lanInvite === "string" || (hosted && /^#drop-in=[a-f0-9]{32}\.[a-f0-9]{32}$/.test(groupLink))) {
+  const lan = typeof lanInvite === "string"
+  const invitation = lan ? lanInvite : location.origin + location.pathname + groupLink
   const showInvite = document.createElement('button')
   showInvite.textContent = 'Invite friends'
   showInvite.id = 'robio-invite'
   const box = document.createElement('dialog')
   box.innerHTML = '<strong>Join this match</strong><p>Share privately. This link expires when the room stops.</p><canvas aria-label="Private match QR code"></canvas><input readonly aria-label="Match link"><button type="button">Copy link</button> <button type="button">Close</button>'
+  if (lan) {
+    box.querySelector("strong").textContent = "Join on the same Wi-Fi"
+    box.querySelector("p").textContent = "Scan or open this link in a browser. No installation or account. New joins close after 15 minutes. Use trusted Wi-Fi only. Traffic is unencrypted."
+  }
   const [copy, close] = box.querySelectorAll('button')
   const field = box.querySelector('input')
   field.value = invitation

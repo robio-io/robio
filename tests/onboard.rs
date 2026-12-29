@@ -55,6 +55,37 @@ fn run(root: &Path, args: &[&str], success: bool) -> Value {
 }
 
 #[test]
+fn doctor_distinguishes_capabilities_from_browser_detection_and_verification() {
+    let tmp = Temp::new("doctor capabilities");
+    let d = run(&tmp.0, &["doctor"], true);
+    assert_eq!(d["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(d["executedProject"], false);
+    assert_eq!(
+        d["capabilities"],
+        json!({
+            "schema":1,"wasm":cfg!(feature = "wasm"),"validationPolicy":"robio-e2e-v2",
+            "browserLan":true,"nativeProtocol":2,"codecs":["rust","typescript"]
+        })
+    );
+    assert_eq!(d["next"], json!(["robio", "new", "./arena", "--json"]));
+    let browser = &d["browserValidation"];
+    assert_eq!(browser["detected"], browser["executable"].is_string());
+    if browser["detected"] == false {
+        assert!(
+            d["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str().unwrap().contains("Chrome"))
+        );
+    }
+    let report = run(&tmp.0, &["doctor", "--report"], true);
+    assert_eq!(report["browserDetected"], browser["detected"]);
+    assert!(report.get("browserValidation").is_none());
+    assert!(d.get("verified").is_none());
+}
+
+#[test]
 fn discovery_and_scaffolding_preserve_the_engine_and_are_idempotent() {
     let tmp = Temp::new("existing");
     let root = &tmp.0;
@@ -830,7 +861,8 @@ fn preflight_rejects_a_nondeterministic_private_view_even_when_expectations_pass
     );
     fs::write(root.join("game.py"), script).unwrap();
     let failed = run(root, &["preflight", "--out", "rejected"], false);
-    assert_eq!(failed["failedStage"], "wire");
+    assert_eq!(failed["failedStage"], "package");
+    assert!(failed["message"].as_str().unwrap().contains("P009"));
     assert!(failed["message"].as_str().unwrap().contains("diverged"));
     assert!(!root.join("rejected").exists());
     assert_no_stage(root);
@@ -1236,6 +1268,23 @@ fn custom_game_roster_fields_and_new_assertions_scale_together() {
     }
     fs::write(&path, fixture.to_string()).unwrap();
     run(&dir, &resize, true);
+    // The legacy client still divides by twelve. A consistent server and
+    // updated marker alone used to hide this stale browser decoder.
+    let stale = run(&dir, &["test", "--wire"], false);
+    assert!(
+        stale["message"]
+            .as_str()
+            .unwrap()
+            .contains("P004: browser controls unverified"),
+        "{stale}"
+    );
+    fs::write(
+        &page,
+        fs::read_to_string(&page)
+            .unwrap()
+            .replace("(bytes.length-33)/12", "(bytes.length-33)/13"),
+    )
+    .unwrap();
     assert_eq!(run(&dir, &["test", "--wire"], true)["checks"], 12);
 }
 

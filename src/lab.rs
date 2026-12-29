@@ -262,10 +262,13 @@ impl Game {
         let (protocol, tick_hz) = self.protocol();
         let project = Project {
             ruleset: String::new(),
+            wasm_abi: 1,
             require_contract: false,
             isolate: false,
             worker_files: Vec::new(),
             assets: Vec::new(),
+            bindings: Vec::new(),
+            validation: None,
             checkpoint: Some(self.checkpoint()),
             layout: Default::default(),
             presence: false,

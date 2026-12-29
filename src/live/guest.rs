@@ -2,6 +2,7 @@
 //! Pinned invitations. A short-lived loopback-only browser endpoint
 //! connects to exactly one pinned host and one Robio game seat.
 mod code;
+pub(crate) use code::read_line;
 mod drop_in;
 mod recovery;
 use super::endpoint;
@@ -97,6 +98,13 @@ fn invitation_next(link: &Value, path: Option<&Path>) -> Result<(Option<SocketAd
 
 pub fn group(link: &Value) -> Result<Value> {
     ensure!(link["dropIn"] == true, "missing shared invitation");
+    if let Some(url) = link["lanClient"].as_str() {
+        return Ok(
+            json!({"ok":true,"dropIn":true,"browserGroup":true,"lanEncrypted":false,
+            "client":url,"seat":null,"contractId":link["contractId"],
+            "dropInPaused":link["dropInPaused"],"expiresAt":link["expiresAt"]}),
+        );
+    }
     if link["developmentCertificatePem"].is_string() {
         return code(link);
     }

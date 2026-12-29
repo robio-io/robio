@@ -1,6 +1,6 @@
 # Fluxyard on Rust and WebAssembly
 
-Robio 0.1.9 creates a 60 Hz Rust/WASM game with `robio new arena`. The same starter is available as `--template fps` or `--template fluxyard`. Existing Python games continue to work. Use `--template fps-python` for the older 30 Hz Python starter. The game server runs WASM. Clients use the Robio wire protocol and need no WASM engine.
+Robio 0.2.0 creates a 60 Hz Rust/WASM game with `robio new arena`. The same starter is available as `--template fps` or `--template fluxyard`. Existing Python games continue to work. Use `--template fps-python` for the older 30 Hz Python starter. The game server runs WASM. Clients use the Robio wire protocol and need no WASM engine.
 
 ## Play and edit
 

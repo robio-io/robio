@@ -276,35 +276,7 @@ impl Client {
             tick == expected_tick && tick > self.tick && ack == expected_ack && ack >= self.ack,
             "invalid revision or ACK"
         );
-        match msg[0] {
-            3 => {
-                self.view.clear();
-                self.view.extend_from_slice(&msg[9..]);
-            }
-            4 => {
-                let mut at = 9 + self.view.len().div_ceil(8);
-                ensure!(msg.len() >= at, "short mask");
-                for (i, byte) in self.view.iter_mut().enumerate() {
-                    if msg[9 + i / 8] & (1 << (i % 8)) != 0 {
-                        *byte = *msg.get(at).context("missing delta value")?;
-                        at += 1;
-                    }
-                }
-                ensure!(at == msg.len(), "extra delta fields");
-            }
-            9 => {
-                ensure!((msg.len() - 9).is_multiple_of(3), "truncated sparse patch");
-                let mut cursor = 0;
-                for field in msg[9..].as_chunks::<3>().0 {
-                    let i = usize::from(word(field, 0));
-                    ensure!(i >= cursor && i < self.view.len(), "invalid sparse index");
-                    self.view[i] = field[2];
-                    cursor = i + 1;
-                }
-            }
-            _ => anyhow::bail!("unexpected message"),
-        }
-
+        reconstruct(&mut self.view, &msg)?;
         Ok((tick, ack))
     }
 
@@ -400,10 +372,13 @@ pub fn run(
     let mut active_hash = None;
     let mut p = Project {
         ruleset: String::new(),
+        wasm_abi: 1,
         require_contract: false,
         isolate: false,
         worker_files: Vec::new(),
         assets: Vec::new(),
+        bindings: Vec::new(),
+        validation: None,
         checkpoint: None,
         layout: Default::default(),
         presence: heroes,
@@ -869,6 +844,61 @@ impl Fixture {
         }
         Ok(())
     }
+    // Drive invalid transitions only after the last valid snapshot. No
+    // negative test command is allowed to cross the worker boundary.
+    pub(super) fn challenge(
+        &mut self,
+        seats: &mut [Seat],
+        p: &Project,
+        tick: u32,
+        input: &[u8],
+    ) -> Result<()> {
+        let contract = p.contract();
+        let mut wrong = contract.id;
+        wrong[0] ^= 1;
+        let mut hello = super::hello::Hello {
+            contract: Some(wrong),
+            attempt: Some([1; 16]),
+            sparse: true,
+            rematch: false,
+            finished: false,
+            resume: None,
+        };
+        for resume in [None, Some((0, [2; 16]))] {
+            hello.resume = resume;
+            hello.contract = Some(wrong);
+            ensure!(
+                !hello.matches(contract),
+                "P002: incompatible contract accepted"
+            );
+            hello.contract = None;
+            ensure!(
+                !contract.required || !hello.matches(contract),
+                "P002: missing contract accepted"
+            );
+        }
+        let seat = &mut seats[0];
+        let ack = seat.ack;
+        for (seq, finished) in [(ack, false), (ack + 1, true), (ack + 2, false)] {
+            let mut frame = vec![5];
+            frame.extend(seq.to_le_bytes());
+            frame.extend(input);
+            self.clients[0].ws.send(Message::binary(frame))?;
+            let outcome = seat.input(tick, &p.layout, finished);
+            if seq == ack + 2 {
+                ensure!(outcome.is_err(), "P005: accepted sequence gap");
+            } else {
+                ensure!(outcome?, "missing negative probe input");
+            }
+            seat.advance(tick);
+            ensure!(
+                seat.pending.is_none() && seat.ack == ack,
+                "P003/P012: duplicate or post-finish input became executable"
+            );
+        }
+        Ok(())
+    }
+
     pub fn report(&mut self, hz: u8) -> Value {
         let mut total = Traffic::default();
         for c in &self.clients {
@@ -888,3 +918,40 @@ impl Fixture {
 
 mod load;
 pub use load::{Budgets, load};
+
+/// Decode the actual delivered wire format, independently of the sender.
+pub(crate) fn reconstruct(view: &mut Vec<u8>, msg: &[u8]) -> Result<()> {
+    ensure!((9..=8201).contains(&msg.len()), "invalid snapshot size");
+    match msg[0] {
+        3 => {
+            view.clear();
+            view.extend_from_slice(&msg[9..]);
+        }
+        4 => {
+            ensure!(!view.is_empty(), "delta before baseline");
+            let mut at = 9 + view.len().div_ceil(8);
+            ensure!(msg.len() >= at, "short mask");
+            for (i, byte) in view.iter_mut().enumerate() {
+                if msg[9 + i / 8] & (1 << (i % 8)) != 0 {
+                    *byte = *msg.get(at).context("missing delta value")?;
+                    at += 1;
+                }
+            }
+            ensure!(at == msg.len(), "extra delta fields");
+        }
+        9 => {
+            ensure!((msg.len() - 9).is_multiple_of(3), "truncated sparse patch");
+            ensure!(!view.is_empty(), "patch before baseline");
+            let mut cursor = 0;
+            for field in msg[9..].as_chunks::<3>().0 {
+                let i = usize::from(word(field, 0));
+                ensure!(i >= cursor && i < view.len(), "invalid sparse index");
+                view[i] = field[2];
+                cursor = i + 1;
+            }
+        }
+        _ => anyhow::bail!("unexpected message"),
+    }
+
+    Ok(())
+}

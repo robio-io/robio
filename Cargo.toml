@@ -1,6 +1,6 @@
 [package]
 name = "robio"
-version = "0.1.9"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
@@ -39,3 +39,9 @@ wasmi = { optional = true, version = "2.0.6", default-features = false, features
 lto = "thin"
 strip = "symbols"
 codegen-units = 1
+
+# A standalone entry point makes the required checks independent of libtest filters.
+[[test]]
+name = "protocol"
+path = "formal/check.rs"
+harness = false

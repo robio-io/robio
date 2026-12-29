@@ -12,18 +12,25 @@ Build an original fast-paced 6v6 browser FPS with Robio. Follow the new-game gui
 
 ## Install and create
 
-Use Robio 0.1.9 or newer for this workflow. The default 60 Hz FPS includes an offline Rust/WASM worker. Players open a browser. The developer only needs the CLI on macOS or Linux (including WSL), plus Node.js 20+ if using npm. Other templates and the optional `--template fps-python` starter require Python 3.9+.
+Use Robio 0.2.0 or newer for this workflow. The default 60 Hz FPS includes an offline Rust/WASM worker. Players open a browser. Local play needs the CLI and a browser on macOS or Linux (including WSL). npm installation requires Node.js 20+. Browser validation also needs Chrome or Chromium in /Applications on macOS or /usr/bin on Linux and access to loopback sockets. The optional `--template fps-python` starter and other Python games require Python 3.9+.
 
 ```sh
 robio --version
+robio doctor --json
+robio docs new-game
 ```
 
 If Robio is missing or older, install the current release and check the version again.
 
 ```sh
 npm install -g @robioio/robio
-robio doctor
+robio --version
+robio doctor --json
 ```
+
+Use the installed guide and the generated AGENTS.md for this version. If the available release is older, use its guide and report the missing features. Do not assume a source checkout or a newer website matches the installed CLI.
+
+Check `capabilities.schema` is 1, `wasm` is true for the default FPS and `validationPolicy` is `robio-e2e-v2`. Look for `browserLan` before sharing direct links and `nativeProtocol` 2 before using [native crossplay](native.md). These fields describe the CLI. A successful doctor result and `browserValidation.detected` only describe setup. Require actual validation below before claiming coverage.
 
 For a team shooter, choose an unused directory. Skip creation if you are already in the generated game.
 
@@ -34,11 +41,13 @@ cd arena
 
 Choose `fps` for a flexible team shooter, `cards` for private turns, `duel` for two real-time players, `heroes` for voting and roles or `royale` for a large arena. The FPS templates accept a starting capacity. `fluxyard` is an alias for `fps`. Use `--hz 30` through `--hz 128` for local WASM games. Keep the default 60 Hz for Cloud. See [game examples](catalog.md) for more starters.
 
+For a custom WASM command or private inventory, Robio 0.2.0 provides `robio new range --template loadout`. This small example needs the managed compiler on first creation. See [custom WASM games](layout.md#custom-wasm-games) and [generate Rust and TypeScript codecs](layout.md#generate-rust-and-typescript-codecs). Use `robio generate --out sdk` for either starter.
+
 ## Make it your own
 
 Read AGENTS.md and the files in this directory. Create a distinct game matching the request. A renamed template alone is unfinished.
 
-- **game.rs** owns the simulation, scoring, collisions, cooldowns, spawn points and per-seat views. Accept intent from the assigned player. Validate it on the server. Keep all state needed after a restart in the checkpoint. Use the configured rate for timing. After changing this file run `robio wasm-build` before testing. The first rebuild retrieves a pinned compiler into a private cache. No Cargo project or manual toolchain setup is needed. Only compile trusted sources. Keep the single-file ABI, exports, no-import design and shared public view. Cloud receives the compiled game.wasm. Keep secrets and hidden per-player state out of the shared view. Python starters use game.py instead.
+- **game.rs** owns the simulation, scoring, collisions, cooldowns, spawn points and per-seat views. Accept intent from the assigned player. Validate it on the server. Keep all state needed after a restart in the checkpoint. Use the configured rate for timing. After changing this file run `robio wasm-build` before testing. The first rebuild retrieves a pinned compiler into a private cache. No Cargo project or manual toolchain setup is needed. Only compile trusted sources. Keep the single-file design with no imports. The default FPS uses a shared public view. For ABI 2, return one private view per seat. Cloud receives the compiled game.wasm. Keep secrets and hidden per-player state out of the shared view. Python starters use game.py instead.
 - **client.html** draws the game and captures input. Edit controls, HUD, effects, camera and prediction here. Keep prediction in sync with server movement. The included browser transport handles WebSockets, acknowledgements and reconnects. Keep that code intact unless the protocol changes.
 - **robio.json** declares the worker, seat limit, simulation rate, binary layout and public assets. On Python projects use `workerFiles` for extra server dependencies and include them in `checkpoint.files`. Repeat `--include relative/path` for each extra dependency in preflight and publish. Put browser assets under assets/ and list them in `assets`. Use relative paths.
 - **scenario.json** contains deterministic actions and expected player views. Add cases for your mechanics, a valid action, an invalid or stale action and a result. Check expected outcomes independently. Include both teams. Preserve offline play.
@@ -49,7 +58,7 @@ For wire changes read `robio docs live`, `robio docs layout` and `robio codec --
 
 ## Capacity and bots
 
-For FPS, 12 is the **maximum** for a 6v6 room. Start alone, join in progress and leave empty slots to bots. Remove `--fill` from the worker command to disable bot input. Odd capacities give blue one extra slot. To change capacity for the next room, stop the server and run
+For FPS, 12 is the **maximum** for a 6v6 room. Start alone, join in progress and leave empty slots to bots. New WASM games use presence to keep silent players in control and wait three seconds after a disconnect before allowing takeover. Preserve `presence` when editing the game. Remove `--fill` from the worker command to disable bot input. Odd capacities give blue one extra slot. To change capacity for the next room, stop the server and run
 
 ```sh
 robio resize --players 16
@@ -67,12 +76,17 @@ Use 2 to 128 total seats. Resize keeps the generated FPS layout in sync with the
 
 ## Verify before handing off
 
+Robio 0.2.0 includes `robio conformance --json` for independent protocol checks. Keep `requireContract`, `layout.input` and `layout.view` current. The WASM FPS uses three input bytes. Forward and fire default to W and Space. For remapped or custom actions declare `bindings` in robio.json with the key code and complete press and release bytes. Each press must have an observable effect compared with neutral input. Edited games with browser bindings need Chrome or Chromium for validation. Run `robio docs conformance` or see [custom games and the evidence fields](conformance.md). `protocol-only` and `server-only` do not establish browser functionality.
+
 ```sh
 robio check
 robio test
 robio test --wire
 robio preflight
+robio validate --json
 ```
+
+Require a successful exit and `verified: true` before claiming browser coverage. Run `robio docs validation` for the custom gameplay specification, required touch control and visible opponent result. Fix any missing coverage. Only the service can issue its own hosted verification.
 
 Use `--json` for automation. Compare the test view hashes and confirm recovery and replay. Run `robio load --ticks 300` on a real-time game. The starter tests only cover the supplied example. Validate your own mechanics and original interface.
 
@@ -82,15 +96,17 @@ Run `robio play --json` from a trusted game and use the ready event’s `client`
 
 Run `robio play` to open the local game. Use `--no-open` to print the private link instead. For the FPS starter, use WASD, click the arena for mouse aim and hold the left button to fire. Arrow keys and Space also work. On touchscreens move with the left stick, drag to turn and hold FIRE. Press Ctrl-C to stop.
 
-For a temporary match on trusted Wi-Fi, run `robio play --lan --copy` to copy a private code to the system clipboard, or omit `--copy` for manual sharing. For manual sharing run the printed invitation command in another terminal. Share only the group code privately. A guest with Robio installed runs `robio join --open` and pastes the code. The guest needs no game files. Keep both processes running. Stop the host to discard the temporary room. To persist it use [durable hosting](live.md#drop-in-play).
+For a temporary match on trusted Wi-Fi, use `robio play --lan`. Only the developer runs Robio. Friends open the **Friends** link or scan the QR under **Invite friends**. Add `--copy` to copy the link. With `--json`, privately share only `lanClient`. Keep `client` and the rest of the readiness event private. No internet, account, installation or certificate setup is needed on a guest device. Keep the host running. Guests reload the same tab to resume. Ctrl-C ends the room.
 
-No port forwarding is needed between reachable peers on the same LAN. Allow the displayed TCP port on the private network. If more than one interface is listed, add `--bind` with the host's private IPv4 address. Guest Wi-Fi isolation can block peers. Test a code with `robio join --check` before claiming a seat.
+Direct HTTP and WebSocket traffic is unencrypted. Use a network where you trust the other participants and operator. For encrypted offline play run `robio play --lan --pinned --copy`. Guests with Robio installed run `robio join --open` and paste the shared code. Version 0.1.9 uses that flow with `--lan` alone. To persist a room use [durable hosting](live.md#drop-in-play).
+
+No port forwarding is needed between reachable peers on the same LAN. Allow the displayed TCP port on the private network. If more than one interface is listed, add `--bind` with the host's private IPv4 address. Guest Wi-Fi isolation can block peers. For browser links see [LAN troubleshooting](troubleshooting.md#the-second-device-cannot-join). Only the pinned mode uses `robio join --check`.
 
 For a browser-only guest on another network, use a reachable host, matching DNS and trusted TLS. See [self-hosting](self-host.md) for port forwarding, public endpoints and verification. The local play link works only on the host. Never bypass browser certificate warnings.
 
 ## Robio Cloud private preview
 
-The free [Cloud dashboard](https://cloud.robio.io/) is invitation-only. Friends join from a browser without accounts. Local games and LAN invitations work without an account. Run these commands in a trusted project. Check `robio deploy --help` first. Use Robio 0.1.9 or later for the commands below.
+The free [Cloud dashboard](https://cloud.robio.io/) is invitation-only. Friends join from a browser without accounts. Local games and LAN invitations work without an account. Run these commands in a trusted project. Check `robio deploy --help` first. Hosted verification requires a compatible Cloud service.
 
 ```sh
 robio deploy --check
@@ -104,9 +120,17 @@ This packages and checks the server and browser files locally. It creates a loca
 robio deploy
 ```
 
-The folder name identifies your game. Override it with `--cloud arena` or select a different preview using `--endpoint`. Use `--no-open` to open the printed URL manually. Enter your invited email and the eight-digit email code. Verify the game and destination before entering the separate terminal code. Both codes expire after five minutes. Approve only a command you started. Each approval authorizes one signed upload.
+The command checks the game locally and opens your browser. No separate login command, credit card or infrastructure credentials are required. The game files stay local until you approve. Use `--no-open` to open the printed URL manually.
 
-Share the complete private game link or dashboard QR directly with a friend. Anyone with it can start the current release and use your allowance. The room sleeps after five empty minutes or ends after one hour. Open the same game link to start again. Publishing an update keeps that link. Stop hosting or pause to revoke access. Replacing a link leaves existing players in their match. **Invite friends** in the game shares only the current match. The address bar hides its credentials. For blocked connections, try a different trusted network allowing TLS ports 12400–12432. If the previous CLI or host returns only a match link, restart in the dashboard and send the fresh link when it expires.
+1. **First time** — Enter your invited email and the eight-digit code sent to your inbox. This creates your account. A signed-in browser goes straight to the approval. If you haven't been invited, choose **Request access** on the updated dashboard or [request a place](https://cloud.robio.io/#access). This ends the command without uploading. Continue playing locally. If invited, run `robio deploy` again.
+2. **Approve once** — Check your account, project name, hosting destination and whether this updates a game. Enter the separate terminal code in the browser. Both codes expire after five minutes. Approve only a command you started. Each approval authorizes one signed upload. Keep the terminal open until Cloud confirms startup.
+3. **Share** — Send the full private game link, or use the dashboard QR. With Robio 0.2.0, `robio deploy --copy` also copies that link. Keep it out of logs and public posts.
+
+The folder name identifies your game. Robio 0.2.0 lowercases it, replaces spaces and underscores with hyphens and prefixes short or number-leading names with `game-`. For example, `6v6 Arena` becomes `game-6v6-arena`. If another folder resolves to the same project, cancel and use `--cloud arena-two` for a separate game. Use that same name on future deployments. Use `--endpoint` only for a trusted alternate preview.
+
+To update, rerun the command in the same folder and approve the update. Existing matches continue. To undo a bad update, choose **Roll back** on the earlier release in the dashboard and confirm. Open your reusable link in a fresh browser tab to check the result. Keep at least one known working release. For full quotas, see [publishing recovery](troubleshooting.md#publishing-to-robio-cloud).
+
+Anyone with the private link can start the current release and use your allowance. The room sleeps after five empty minutes or ends after one hour. Open the same game link to start again. Publishing an update keeps that link. Stop hosting or pause to revoke access. Replacing a link leaves existing players in their match. **Invite friends** in the game shares only the current match. The address bar hides its credentials. For blocked connections, try a different trusted network allowing TLS ports 12400–12432. If the previous CLI or host returns only a match link, restart in the dashboard and send the fresh link when it expires.
 
 For server-only hosting use `robio deploy --cloud arena --server-only --site https://game.example.com --out ../arena-release`. Serve only `../arena-release/external/` on that exact HTTPS origin. Update this external site whenever switching releases. Keep the server bundle private. The client must allow the WSS origin in its connection policy.
 
@@ -118,7 +142,9 @@ Use offline deployment staging to prepare a release for your own infrastructure.
 robio deploy . --site https://arena.games.example.com --room https://room.example.com:8443 --out ../arena-release --json
 ```
 
-For your own web host, add `--server-only` and serve just the resulting `external/` directory at the root of your HTTPS site. For a native client, use `robio deploy . --server-only --out ../native-release` without either origin. Keep the entire output directory private except the designated static files.
+For [native and browser crossplay](native.md), keep the same worker and use the default Cloud deployment. Run `robio generate --out ../arena-sdk` for the native app. Use `robio deploy --native` only when publishing a managed room with no browser site. The CLI checks the service's verification policy before uploading.
+
+For your own web host, add `--server-only` and serve just the resulting `external/` directory at the root of your HTTPS site. For a self-hosted native server export, use `robio deploy . --server-only --out ../native-release` without either origin. Keep the entire output directory private except the designated static files.
 
 The portable bundle contains a `hosting.json` manifest with `target` set to `portable`. With the explicit `--out` and origins above, the command runs the packaged game scenario and writes files locally. It does not create a URL, upload, provision or charge. An operator must approve the build, configure the room and deploy the static files. The generated transport uses the selected WSS room. Custom clients must implement that connection themselves. Use a private invitation from the running room to play. Keep the signing key, game worker, invitations and credentials off the web host.
 

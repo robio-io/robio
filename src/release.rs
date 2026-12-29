@@ -321,7 +321,7 @@ pub(crate) fn server_source(
     create(&out.join("robio.json"), &serde_json::to_vec(&raw)?, 0o600)
 }
 
-fn scan(root: &Path) -> Result<BTreeSet<String>> {
+pub(crate) fn scan(root: &Path) -> Result<BTreeSet<String>> {
     let mut found = BTreeSet::new();
     let mut stack = vec![root.to_owned()];
     let mut count = 0;
@@ -507,6 +507,7 @@ pub(crate) fn export(
         )?;
     }
     project::check(out)?;
+    let conformance = crate::conformance::run(out, None)?;
     let mut checkpoint_test = None;
     let mut scenario_hash = None;
     let scenario = if names.contains("scenario.json") {
@@ -554,11 +555,23 @@ pub(crate) fn export(
         &serde_json::to_vec_pretty(&Receipt { release, signature })?,
         0o600,
     )?;
+    let validation = if !disposable && out.join("client.html").is_file() {
+        crate::validation::signed(
+            out,
+            crate::validation::Clients::Browser(None),
+            None,
+            &developer,
+            &release_id,
+            None,
+        )?
+    } else {
+        Value::Null
+    };
     stage.finish(destination)?;
     let out = destination;
     Ok(
         json!({"ok":true,"releaseId":release_id,"dryRun":false,"workerIsolation":p.isolated(),"contractId":p.contract().hex(),"requireContract":p.require_contract,"target":"self-host","uploaded":false,"billed":false,
-        "directory":out,"bytes":total,"files":names,"scenarioChecks":scenario,"checkpointTest":checkpoint_test,"scenarioViewHash":scenario_hash,
+        "directory":out,"bytes":total,"files":names,"scenarioChecks":scenario,"checkpointTest":checkpoint_test,"scenarioViewHash":scenario_hash,"conformance":conformance,"verified":validation["verified"] == true,"validation":validation,
         "developerId":developer,"next":["robio","verify",out,"--developer",developer,"--release-id",release_id,"--json"]}),
     )
 }

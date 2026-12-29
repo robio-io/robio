@@ -15,11 +15,57 @@ robio codec squad --unpack 800200020000 --json
 
 The last two commands produce the same six bytes and field values. The codec reads the manifest without launching the game or requiring its executable. Use `--pack -` or `--unpack -` to read up to 1 MiB from stdin. Avoid private data in shell history. Test adapters against these byte vectors, including minimum and maximum values and invalid lengths. The returned `offset`, `fixedBytes` and `rowBytes` are derived information. Leave them out of the manifest.
 
+## Generate Rust and TypeScript codecs
+
+With Robio 0.2.0, declare both records in `robio.json`. Run `robio generate --out sdk` from the game directory. Choose a new output directory each time. The generator reads the manifest without loading game code. You can use it with protocol 1 or 2 and with any worker language.
+
+- `sdk/robio.rs` provides `Input`, `View`, optional row structs, `encode()` and `decode(bytes)`. Both methods return `None` on invalid data. Field names carry the prefix `f_` to support Rust keywords. The field `life` becomes `f_life`. A repeated tail is a vector named `rows`.
+- `sdk/robio.ts` exports the corresponding types with the original JSON field names, plus `encodeInput`, `decodeInput`, `encodeView` and `decodeView`. These functions use `Uint8Array` and throw on invalid data. Compile the module for ES2022 before using it in a browser. Include the resulting JavaScript in your browser build. The default browser transport still owns framing, sequence numbers and acknowledgements.
+- `sdk/vectors.json` contains version 1 test cases for both directions. The generator calculates byte values separately from the engine codec, checks both encoding and decoding, and stops on disagreement. Test minimum, maximum and mixed values on each platform.
+
+These three files include the contract ID. The same directory has Cargo.toml, lib.rs and native.rs for a [standalone Rust client](native.md). Its checked network transport requires protocol 2. The codecs work independently. Regenerate after changing capacity, clock, ruleset or payloads. Check the ID before connecting. A game cannot supply these vectors as evidence to the verification service.
+
+## Custom WASM games
+
+Use `robio validate --json` to check a packaged browser game. See [full browser validation](validation.md#full-browser-validation) for the required scenario, opponent-visible effect and private fields. Loadout has built-in assertions.
+
+The original FPS uses ABI 1, a three-byte command and one shared view. Older manifests default to this interface. For private views or variable-length WASM commands start with the small Loadout example in a current source build. It requires the managed compiler on first creation. Browser verification requires Chrome or Chromium.
+
+```sh
+robio new range --template loadout
+cd range
+robio play
+# Stop play before rebuilding or resizing.
+robio generate --out sdk
+robio test --wire
+robio resize --players 8
+robio test --wire
+robio resize --players 12
+robio preflight
+robio deploy --check
+```
+
+In Loadout, Q and E select a weapon, F spends ammunition and Space jumps. One input byte contains buttons. An optional second byte selects a weapon. Only the owner sees their selected weapon and ammunition. All players see jumps and seat occupancy. The [game rules](../examples/loadout/game.rs) and [manifest](../examples/loadout/robio.json) illustrate the interface. Loadout is a controls and privacy example, with no combat or win condition.
+
+### Write a worker
+
+Keep protocol 2, `wasmAbi: 2`, `presence: true`, `requireContract: true`, a named ruleset and both layouts. Use the `robio:wasm` command with optional `--fill` followed by `--players N`. Set `workerFiles` and `checkpoint.files` to `["game.wasm"]`. The wire protocol and worker ABI have separate versions. Changing the ABI changes the contract ID even with identical layouts. A legacy worker cannot switch interfaces by changing its manifest alone.
+
+Declare `mod robio;` in game.rs. Run `robio wasm-build` after editing trusted source, changing the contract or toggling fill. The compiler generates the module from the manifest in a private directory and supplies the WASM exports. The generated client files remain separate. Use the following functions in game.rs.
+
+- `fn step(tick: u32, seats: &[robio::Seat]) -> Vec<robio::View>` receives one entry per seat in authoritative order. A seat contains `controller`, `timing` (three timing bytes) and `input: Option<Input>`. A connected player may have no input. Return exactly one complete view per seat, including vacant seats. Robio checks the entire batch before sending any view. Restrict private fields in the game and test an opponent's exact bytes independently.
+- With `--fill`, supply `fn bot(tick: u32, seat: usize) -> Option<robio::Input>`. Robio selects eligible seats. The game chooses strategy and difficulty. Return `None` for no action. Keep strategy separate from simulation updates. Both bot and human inputs pass through the same layout checks before `step`. The adapter calls strategy only after more than three seconds without a human. A connected player, even silent, or a queued human command takes priority. Rejoining immediately ends bot control.
+- Keep persistent game state in WASM linear memory. Checkpoints bind the module, contract, fill mode and tick. They include the last human tick per seat. Use the same worker to resume. Build changes require a new match.
+
+Use `perSeat` on capacity-dependent fields. For trusted ABI 2 sources, `robio resize` rebuilds the module in staging before replacing the browser contract, scenario and manifest. Custom layouts or assertions require `--scenario FILE` for the new size. Update separately exported client modules after resizing. Preserve the old project if changing the schema and rules together.
+
+The adapter accepts 2–128 seats at 30–128 Hz locally. The existing 512-byte input and 8,192-byte per-seat view limits still apply. Simulation and all bot strategies share one tick fuel budget. Test representative workloads for your chosen capacity. See [conformance](conformance.md) for verification and its limits.
+
 ## Game compatibility
 
 Set `ruleset` to a stable identifier such as `squad-v2` in robio.json. Use up to 64 ASCII letters, digits, dots, underscores or hyphens. Starters use their example name. Change the identifier whenever rules, meanings of fields, timing semantics or opaque encodings become incompatible. Two games with identical layouts can have different rules. Robio cannot infer those changes from code.
 
-Build the engine client with the `contractId` from `robio codec PROJECT --json`. This 32-character lowercase hex value covers protocol, seats, tick rate, presence, ruleset and the compiled layout with defaults resolved. It excludes command, assets and enforcement policy. Use the CLI output directly. The ID detects accidental differences. Anyone can copy it. Use signed release verification for file integrity and separate credentials for access.
+Build the engine client with the `contractId` from `robio codec PROJECT --json`. This 32-character lowercase hex value covers the ABI domain, protocol, seats, tick rate, presence, ruleset and the compiled layout with defaults resolved. It excludes command, assets and enforcement policy. Use the CLI output directly. The ID detects accidental differences. Anyone can copy it. Use signed release verification for file integrity and separate credentials for access.
 
 1. Update server rules, scenario vectors and client code together. Check the input and view layouts with the codec.
 2. Once the implementation agrees, update the literal on each generated `// robio:contract` line in the HTML and any standalone transport copies. The unbound source in examples/client.js also accepts `globalThis.ROBIO_CONTRACT_ID` set before loading. Never fetch an ID from a remote host and echo it blindly.

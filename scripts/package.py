@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 """Build a host-specific, unpublished archive from a locked, offline checkout."""
+import argparse
 import gzip
 import hashlib
 import io
@@ -10,22 +11,30 @@ import subprocess
 import tarfile
 
 os.chdir(Path(__file__).resolve().parents[1])
-host = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
+builder = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--target", default=builder, help="Optional alternate macOS architecture for local rehearsal")
+host = parser.parse_args().target
+cross = host != builder
+if cross and {builder, host} != {"x86_64-apple-darwin", "aarch64-apple-darwin"}:
+    parser.error("cross builds are supported only between macOS architectures")
 cargo = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"]
 metadata = json.loads(subprocess.check_output(cargo + ["--filter-platform", host]))
 packages = metadata["packages"]
 version = next(p["version"] for p in packages if p["id"] == metadata["resolve"]["root"])
-subprocess.run(["cargo", "build", "--locked", "--offline", "--release"], check=True)
+subprocess.run(["cargo", "build", "--locked", "--offline", "--release"] +
+               (["--target", host] if cross else []), check=True)
 target = Path(metadata["target_directory"])
 name = f"robio-{version}-{host}"
 archive = target / (name + ".tar.gz")
-files = {"robio": target / "release/robio"}
-paths = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "README.md",
+files = {"robio": (target / host if cross else target) / "release/robio"}
+paths = ["formal/reference.rs", "formal/check.rs", "formal/worker.rs", "formal/mutations.rs", "formal/seat-v1.txt",
+         "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "README.md",
          "CONTRIBUTING.md", "scripts/package.py", "scripts/package_npm.py", "scripts/room_health.py", "examples/LICENSE",
          "assets/robio-icon.svg", "assets/robio-logo.svg", "assets/network-showcase.gif", "assets/heroes.gif", "assets/cards.gif",
          "assets/royale.gif", "assets/capture-the-flag.gif", "assets/airlock.gif", "assets/corridor.gif",
          "npm/robio.mjs", "npm/targets.json", ".github/workflows/npm-release.yml"]
-for pattern in ["src/**/*.rs", "tests/*.rs", "tests/*.py", "tests/*.mjs", "docs/*.md", "docs/*.json", "examples/fluxyard/game.wasm", "examples/**/*.rs", "examples/**/*.py",
+for pattern in ["src/**/*.rs", "src/layout/codec.ts", "src/live/lan.html", "tests/*.rs", "tests/live/lan.rs", "tests/*.py", "tests/*.mjs", "docs/*.md", "docs/*.json", "examples/fluxyard/game.wasm", "examples/**/*.rs", "examples/**/*.py",
                 "examples/**/*.js", "examples/**/*.html", "examples/**/*.css", "examples/**/*.json", "notices/*.md"]:
     paths.extend(str(p) for p in Path(".").glob(pattern))
 for path in paths:

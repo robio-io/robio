@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Pack the npm launcher and this host's native payload from a Robio release archive."""
+"""Pack the npm launcher and a native payload from a Robio release archive."""
 
 import argparse
 import hashlib
@@ -52,11 +52,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="archive produced by scripts/package.py")
     parser.add_argument("--output", type=Path, default=ROOT / "target/npm")
+    parser.add_argument("--target", choices=TARGETS, help="Target triple of a locally built archive")
     args = parser.parse_args()
 
     with (ROOT / "Cargo.toml").open("rb") as manifest:
         version = tomllib.load(manifest)["package"]["version"]
-    host = subprocess.check_output(["rustc", "--print", "host-tuple"], cwd=ROOT, text=True).strip()
+    host = args.target or subprocess.check_output(["rustc", "--print", "host-tuple"], cwd=ROOT, text=True).strip()
     if host not in TARGETS:
         parser.error(f"no npm payload configured for {host}")
     target = TARGETS[host]
@@ -99,6 +100,20 @@ def main():
             archive.extractall(staging, filter="data")
         if not (native_dir / "robio").is_file():
             parser.error("release archive is missing the Robio executable")
+        # Prevent a renamed or incorrectly cross-compiled archive from being
+        # assigned to the wrong platform. All four payloads are 64-bit LE.
+        with (native_dir / "robio").open("rb") as binary:
+            header = binary.read(20)
+        if target["os"] == "darwin":
+            magic, offset = bytes.fromhex("cffaedfe"), 4
+            machine = {"arm64": 0x0100000C, "x64": 0x01000007}[target["cpu"]]
+            size = 4
+        else:
+            magic, offset = bytes.fromhex("7f454c460201"), 18
+            machine = {"arm64": 183, "x64": 62}[target["cpu"]]
+            size = 2
+        if not header.startswith(magic) or header[offset:offset + size] != machine.to_bytes(size, "little"):
+            parser.error(f"binary architecture mismatch for {host}")
         source = native_dir / "source"
         for path in ("npm/robio.mjs", "npm/targets.json", "LICENSE", "Cargo.toml"):
             if (source / path).read_bytes() != (ROOT / path).read_bytes():
