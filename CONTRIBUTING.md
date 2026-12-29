@@ -61,6 +61,8 @@ cargo test --locked --offline --test validation -- --include-ignored --test-thre
 cargo test --locked --offline --test fluxyard -- --include-ignored --skip cli_only_fluxyard
 ```
 
+The serial validation command includes `crossplay_under_cpu_contention`. It runs both hosted modes offline while up to eight threads compete for CPU. The same verifier limits and evidence apply. Development builds optimize the WASM interpreter with debug checks enabled so the full simulation still runs within the completion deadline.
+
 For an intentional protocol change, review the model, assumptions, state count, frozen vectors and implementation together. Keep the expected transitions independent of the live code. A game cannot replace these tests.
 
 ## Publication boundary

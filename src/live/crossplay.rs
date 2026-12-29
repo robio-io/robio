@@ -16,17 +16,34 @@ pub(crate) struct Match {
     result: mpsc::Receiver<(Outcome, bool)>,
 }
 impl Match {
-    pub fn finish(&self, mut check: impl FnMut(&Outcome) -> Result<()>) -> Result<Outcome> {
+    pub fn finish(&self, check: impl FnMut(&Outcome) -> Result<()>) -> Result<Outcome> {
         self.finish.send(())?;
         let end = Instant::now() + Duration::from_secs(45);
-        loop {
-            let (outcome, last) = self
-                .result
-                .recv_timeout(end.saturating_duration_since(Instant::now()))?;
-            check(&outcome)?;
-            if last {
-                return Ok(outcome);
-            }
+        consume(&self.result, end, check)
+    }
+}
+
+fn consume(
+    frames: &mpsc::Receiver<(Outcome, bool)>,
+    end: Instant,
+    mut check: impl FnMut(&Outcome) -> Result<()>,
+) -> Result<Outcome> {
+    let mut tick = 0;
+    loop {
+        let remaining = end
+            .checked_duration_since(Instant::now())
+            .with_context(|| format!("crossplay completion deadline at tick {tick}"))?;
+        let (outcome, last) = frames
+            .recv_timeout(remaining)
+            .with_context(|| format!("waiting for crossplay completion after tick {tick}"))?;
+        tick = outcome.tick;
+        check(&outcome).with_context(|| format!("checking crossplay tick {tick}"))?;
+        ensure!(
+            Instant::now() < end,
+            "crossplay completion deadline at tick {tick}"
+        );
+        if last {
+            return Ok(outcome);
         }
     }
 }
@@ -167,9 +184,57 @@ pub(crate) fn run<T>(root: &Path, play: impl FnOnce(&Match) -> Result<T>) -> Res
         });
         let result = play(&room);
         drop(room);
-        server
+        let room_result = server
             .join()
-            .map_err(|_| anyhow::anyhow!("validation room stopped"))??;
-        result
+            .map_err(|_| anyhow::anyhow!("validation room stopped"))?;
+        combine(result, room_result)
     })
+}
+
+// A failed player check drops both sockets. The room can then observe EOF
+// before seeing channel cancellation. Preserve the original failure as well.
+fn combine<T>(player: Result<T>, room: Result<()>) -> Result<T> {
+    match (player, room) {
+        (Err(client), Err(server)) => Err(client.context(format!("room: {server:#}; client"))),
+        (_, Err(server)) => Err(server),
+        (client, Ok(())) => client,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_requires_timely_checked_terminal_delivery() {
+        let frame = || Outcome {
+            tick: 17,
+            finished: true,
+            players: vec![],
+        };
+        let (send, recv) = mpsc::channel();
+        send.send((frame(), true)).unwrap();
+        // recv_timeout(0) may return a queued frame even after the deadline.
+        assert!(consume(&recv, Instant::now(), |_| Ok(())).is_err());
+        let end = Instant::now() + Duration::from_secs(2);
+        send.send((frame(), true)).unwrap();
+        assert!(consume(&recv, end, |_| anyhow::bail!("wrong view")).is_err());
+        let (send, recv) = mpsc::channel();
+        send.send((frame(), false)).unwrap();
+        drop(send);
+        assert!(consume(&recv, end, |_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn teardown_cannot_hide_the_failed_assertion() {
+        let failure = combine::<()>(
+            Err(anyhow::anyhow!("wrong final view")),
+            Err(anyhow::anyhow!("seat disconnected")),
+        )
+        .unwrap_err();
+        let message = format!("{failure:#}");
+        assert!(message.contains("wrong final view") && message.contains("seat disconnected"));
+        assert!(combine(Ok(()), Err(anyhow::anyhow!("room failed"))).is_err());
+        assert!(combine::<()>(Err(anyhow::anyhow!("client failed")), Ok(())).is_err());
+    }
 }

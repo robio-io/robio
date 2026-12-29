@@ -35,6 +35,18 @@ ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-pro
 tar = { version = "0.4", optional = true }
 wasmi = { optional = true, version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch"] }
 
+# The verifier executes thousands of real ticks on a wall-clock budget.
+# Keep interpreter dispatch fast in dev and test builds while retaining
+# debug assertions, overflow checks and the same per-step fuel accounting.
+[profile.dev.package.wasmi]
+opt-level = 3
+
+[profile.dev.package.wasmi_core]
+opt-level = 3
+
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = "symbols"

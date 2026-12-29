@@ -103,6 +103,17 @@ impl Driver<'_> {
         Ok(blake3::hash(data.as_bytes()))
     }
 
+    // CDP reports the full snapshot before page JavaScript necessarily runs.
+    // The FPS clears controls when applying it. Require a freshly sequenced,
+    // acknowledged neutral input before injecting a key or touch on this page.
+    fn ready_for_input(&mut self, profile: &Profile, action: &Binding) -> Result<()> {
+        if matches!(profile, Profile::Fps) {
+            self.expect(&action.release, self.seq)
+                .context("FPS neutral input after baseline")?;
+        }
+        Ok(())
+    }
+
     fn dispatch(&mut self, action: &Binding, touch: Option<&str>, hold: bool) -> Result<u32> {
         let after = self.seq;
         let end = Instant::now() + Duration::from_secs(4);
@@ -113,7 +124,8 @@ impl Driver<'_> {
                 json!({"type":"touchStart","touchPoints":[{"x":x,"y":y}]}),
             )?;
             if hold {
-                self.sent_after(&action.press, after, end)?;
+                self.sent_after(&action.press, after, end)
+                    .context("missing touch press")?;
             }
             self.call(
                 "Input.dispatchTouchEvent",
@@ -136,10 +148,15 @@ impl Driver<'_> {
                 }
             }
         }
-        let press = self.sent_after(&action.press, after, end)?;
-        let release = self.sent_after(&action.release, press, end)?;
+        let press = self
+            .sent_after(&action.press, after, end)
+            .context("missing press")?;
+        let release = self
+            .sent_after(&action.release, press, end)
+            .context("missing release")?;
         while self.ack < release {
-            self.receive(end)?;
+            self.receive(end)
+                .context("missing release acknowledgement")?;
         }
         Ok(press)
     }
@@ -256,6 +273,8 @@ pub(in crate::conformance) fn verify(
     let (keyboard, finger) = match profile {
         Profile::Fps => {
             let shoot = action(&[16, 1, 0])?;
+            desktop.ready_for_input(profile, shoot)?;
+            touch.ready_for_input(profile, shoot)?;
             let a = fire(&mut desktop, &mut touch, shoot, false).context("desktop shot")?;
             let b = fire(&mut touch, &mut desktop, shoot, true).context("touch shot")?;
             (a, b)
@@ -333,6 +352,12 @@ pub(in crate::conformance) fn verify(
             false,
         ),
     };
+    desktop
+        .ready_for_input(profile, post)
+        .context("E2E005: desktop not ready after reload")?;
+    touch
+        .ready_for_input(profile, post)
+        .context("E2E005: touch not ready after reload")?;
     // A second desktop shot would kill a player with 50 HP before their
     // resumed touch command can be observed.
     let keyboard_action = if matches!(profile, Profile::Fps) {
@@ -444,6 +469,7 @@ pub(in crate::conformance) fn crossplay(
                 },
                 host.unwrap(),
             )?;
+            d.ready_for_input(profile, action)?;
             Peer::Browser(Box::new(d))
         } else {
             native()?
@@ -482,7 +508,10 @@ pub(in crate::conformance) fn crossplay(
         for player in &mut players {
             let old = player.state();
             match player {
-                Peer::Browser(d) => d.reconnect()?,
+                Peer::Browser(d) => {
+                    d.reconnect()?;
+                    d.ready_for_input(profile, action)?;
+                }
                 Peer::Native(n, r) => {
                     // Simulate a process restart using only persisted state.
                     *r = serde_json::from_slice(&serde_json::to_vec(r)?)?;

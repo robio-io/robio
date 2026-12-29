@@ -94,33 +94,7 @@ fn signed_bundle_requires_fresh_complete_evidence() -> Result<()> {
     fs::write(&manifest, edited.to_string())?;
     let fresh = p.run(&["validate", "bundle", "--bundle"], true)?;
     assert_eq!(fresh["identity"], a["validation"]["identity"]);
-    let checks = &fresh["checks"];
-    assert_eq!(checks["completion"]["tick"], 5400);
-    assert_eq!(checks["pair"]["resumedInputs"], 2);
-    assert_eq!(fresh["policy"], "robio-e2e-v2");
-    let mixed = &checks["crossplay"];
-    assert_eq!(mixed["mode"], "browser-native");
-    assert!(
-        mixed["snapshotsCompared"]
-            .as_u64()
-            .is_some_and(|n| n >= 2 && n % 2 == 0)
-    );
-    assert_eq!(mixed["finished"], true);
-    assert_eq!(mixed["rotated"], true);
-    for field in [
-        "distinctSeats",
-        "effects",
-        "resumed",
-        "resumedInputs",
-        "viewsVerified",
-    ] {
-        assert_eq!(mixed[field], 2);
-    }
-    assert_eq!(checks["recovery"]["replayVerified"], true);
-    assert!(checks["retries"].as_u64().unwrap() > 0);
-    assert_eq!(checks["maxP95Us"], 16666);
-    assert_eq!(checks["maxAckMs"], 634);
-    assert_eq!(checks["performance"]["ackMs"]["count"], 1440);
+    assert_fps_evidence(&fresh, "browser-native");
     for file in [
         "public/index.html",
         "server/robio.json",
@@ -265,4 +239,95 @@ fn native_only_cannot_grant_browser_coverage() -> Result<()> {
         "coverage_missing"
     );
     Ok(())
+}
+
+#[cfg(feature = "wasm")]
+fn assert_fps_evidence(fresh: &Value, mode: &str) {
+    assert_eq!(fresh["verified"], true);
+    assert_eq!(fresh["missing"], json!([]));
+    let checks = &fresh["checks"];
+    assert_eq!(checks["completion"]["tick"], 5400);
+    if mode == "browser-native" {
+        assert_eq!(checks["pair"]["resumedInputs"], 2);
+        assert_eq!(checks["pair"]["touch"]["rendered"], true);
+        assert_eq!(checks["pair"]["desktop"]["rendered"], true);
+    } else {
+        assert!(checks["pair"].is_null());
+    }
+    assert_eq!(fresh["policy"], "robio-e2e-v2");
+    let mixed = &checks["crossplay"];
+    assert_eq!(mixed["mode"], mode);
+    assert!(
+        mixed["snapshotsCompared"]
+            .as_u64()
+            .is_some_and(|n| n >= 2 && n % 2 == 0)
+    );
+    assert_eq!(mixed["finished"], true);
+    assert_eq!(mixed["rotated"], true);
+    for field in [
+        "distinctSeats",
+        "effects",
+        "resumed",
+        "resumedInputs",
+        "viewsVerified",
+    ] {
+        assert_eq!(mixed[field], 2);
+    }
+    assert_eq!(checks["recovery"]["replayVerified"], true);
+    assert!(checks["retries"].as_u64().unwrap() > 0);
+    assert_eq!(checks["maxP95Us"], 16666);
+    assert_eq!(checks["maxAckMs"], 634);
+    assert_eq!(checks["performance"]["ackMs"]["count"], 1440);
+}
+
+#[cfg(feature = "wasm")]
+#[test]
+#[ignore = "mandatory release rehearsal with Chromium, sockets and competing CPU work"]
+fn crossplay_under_cpu_contention() -> Result<()> {
+    use std::{
+        hint::black_box,
+        sync::atomic::{AtomicBool, Ordering},
+        thread,
+        time::{Duration, Instant},
+    };
+    // Join every competitor on success, error or panic. Bound resource use on
+    // large builders. No retries, simulated frames or changes to verifier limits.
+    struct Stop<'a>(&'a AtomicBool);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+    let game = Project::new("contention", "fps")?;
+    let count = thread::available_parallelism()?.get().min(8);
+    let stop = AtomicBool::new(false);
+    let until = Instant::now() + Duration::from_secs(180);
+    thread::scope(|scope| {
+        let _stop = Stop(&stop);
+        for _ in 0..count {
+            scope.spawn(|| {
+                let mut value = 1u64;
+                while !stop.load(Ordering::Acquire) && Instant::now() < until {
+                    for _ in 0..4096 {
+                        value = black_box(value.wrapping_mul(31).rotate_right(3));
+                    }
+                }
+            });
+        }
+        for (native, mode) in [(true, "native-native"), (false, "browser-native")] {
+            let mut args = vec!["deploy", "game", "--check"];
+            if native {
+                args.push("--native");
+            }
+            let result = game.run(&args, true)?;
+            assert_eq!(result["uploaded"], false);
+            assert_eq!(result["billed"], false);
+            assert_fps_evidence(&result["validation"], mode);
+        }
+        ensure!(
+            Instant::now() < until,
+            "contention ended before verification"
+        );
+        Ok(())
+    })
 }
